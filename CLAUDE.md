@@ -126,8 +126,8 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   Measured from the owner's photo: avatar ≈121–177pt and field + hint ≈58–107pt above the bottom, ~160pt wide.
   If the openings ever clip the field, widen them in `LoginUIGeometry`. Other screens are fully covered. Window-bounds detection is still tried first, in case a future macOS uses a separate
   window. Each lock logs `window scan:` lines (owner/layer/bounds only) and the cut-out used.
-  **Open question:** in the owner's photo the external display (K243Y) looked uncovered even though its panel was
-  added (addWindows=0). The lock-level space may only render on the main display. Not investigated yet. Symbols verified present on macOS 26.6.
+  **External displays are covered too** (owner confirmed 2026-12-01). A panel goes on every screen, and only the
+  main display gets the login UI openings. An earlier photo just made the external look uncovered. Symbols verified present on macOS 26.6.
   **Confirmed working on a real lock by the owner (2026-12-01).**
   Lock-screen lyrics: `LockArtView` reuses `LyricsView` (display-only) in a two-column layout
   (cover + title | lyrics) when synced lyrics exist and `showLyrics` is on. Font is 0.03 of screen height.
