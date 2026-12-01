@@ -6,7 +6,12 @@ import Observation
 @MainActor
 @Observable
 final class ArtworkLoader {
-    private(set) var image: NSImage?
+    private(set) var image: NSImage? {
+        didSet { if image !== oldValue { palette = image.map(ArtPalette.from) ?? .fallback } }
+    }
+
+    /// Colors from the current cover (fallback grays when there's no cover).
+    private(set) var palette: ArtPalette = .fallback
 
     @ObservationIgnored private var url: URL?
     @ObservationIgnored private var cache: [URL: NSImage] = [:]

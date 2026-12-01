@@ -59,6 +59,21 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   permission), so the owner does visual checks.
 - The menu bar panel and the expanded pill share `Player/PlayerCard.swift`.
 
+## Art mode (Liner/ArtMode/)
+- `ArtModeController` shows a borderless full-screen `ArtModeWindow` (level `.screenSaver`) on the screen under
+  the mouse. It fades in and out, uses the same `PassiveContainerView` + `.ignoresSafeArea()` pattern as the pill,
+  and returns focus to the previously frontmost app on close. Keys (local monitor): Esc closes, Space plays/pauses,
+  ←/→ skip. A click on the background closes it.
+- Opened by clicking the cover in any PlayerCard (environment value `openArtMode`, an `ArtModeAction`, which is
+  Equatable on purpose; a bare closure in `@Entry` makes every reader redraw), or from the menu panel's right-click
+  menu "Art Mode". Debug builds: post `app.liner.debug.artmode` to toggle it.
+- Glass clock: `GlyphShape` turns the time string's glyphs (heavy serif, New York) into a Shape via CoreText,
+  then `.glassEffect(.clear.tint(accent), in: GlyphShape)`, plus a faint fill and a rim stroke.
+- Colors: `ArtPalette.from(image)` (24×24 downsample: average → background, top-10% vibrant → accent/text).
+  It lives on `ArtworkLoader.palette` and recomputes when the cover changes.
+- Art mode does **not** hold a display-sleep assertion, so the system's own sleep and auto-lock are unaffected.
+- Measured: ~3–6% CPU while showing, on the built-in display.
+
 ## Lock screen decision
 macOS has no supported API for third-party UI on the real lock screen (loginwindow).
 Decided with the owner (2026-11-28):
@@ -113,4 +128,6 @@ Decided with the owner (2026-11-28):
   GitHub's initial README commit.
 - (b) Notch pill with hover controls, plus the menu panel restyled to the black card: **done**, passed the owner's
   visual test (reference/07, 08), committed and pushed (2026-12-01).
-- (c) Full-screen art mode + Liquid Glass clock: next. Target look is reference/02.
+- (c) Full-screen art mode + Liquid Glass clock + palette colors: **done**, passed the owner's visual test,
+  committed and pushed (2026-12-01).
+- (d) Synced lyrics from LRCLIB, highlighted word by word: next.

@@ -7,6 +7,7 @@ struct LinerApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarView(spotify: appDelegate.spotify, settings: appDelegate.settings)
+                .environment(\.openArtMode, ArtModeAction { appDelegate.artMode.show() })
         } label: {
             MenuBarLabel(spotify: appDelegate.spotify)
         }
@@ -20,9 +21,13 @@ struct LinerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let spotify = SpotifyController()
     let settings = AppSettings()
+    lazy var artMode = ArtModeController(spotify: spotify)
     private var notchPill: NotchPillController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        notchPill = NotchPillController(spotify: spotify, settings: settings)
+        notchPill = NotchPillController(spotify: spotify, settings: settings) { [weak self] in
+            self?.artMode.show()
+        }
+        _ = artMode   // create now so its debug hook is listening from launch
     }
 }

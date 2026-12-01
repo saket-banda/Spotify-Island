@@ -18,13 +18,17 @@ final class NotchPillController {
     private var hoverTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
 
-    init(spotify: SpotifyController, settings: AppSettings) {
+    init(spotify: SpotifyController, settings: AppSettings, openArtMode: @escaping @MainActor () -> Void) {
         self.spotify = spotify
         self.settings = settings
 
         let root = NotchPillView(spotify: spotify, model: model) { [weak self] hovering in
             self?.hoverChanged(hovering)
         }
+        .environment(\.openArtMode, ArtModeAction { [weak self] in
+            self?.collapse()          // fold the pill away before art mode covers the screen
+            openArtMode()
+        })
         let host = FirstMouseHostingView(rootView: root)
         host.sizingOptions = []          // we size the window; don't let SwiftUI resize it
         panel.contentView = PassiveContainerView(hosting: host)   // see PassiveContainerView

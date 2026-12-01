@@ -22,6 +22,7 @@ struct MenuBarLabel: View {
 struct MenuBarView: View {
     let spotify: SpotifyController
     let settings: AppSettings
+    @Environment(\.openArtMode) private var openArtMode
 
     var body: some View {
         content
@@ -32,6 +33,7 @@ struct MenuBarView: View {
             .background(Color.black)
             .environment(\.colorScheme, .dark)
             .contextMenu {
+                Button("Art Mode") { openArtMode() }
                 Toggle("Show Notch Pill", isOn: Bindable(settings).showNotchPill)
                 Divider()
                 Button("Quit Liner") { NSApp.terminate(nil) }

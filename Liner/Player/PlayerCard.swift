@@ -11,15 +11,21 @@ struct PlayerCard: View {
         VStack(spacing: 14) {
             header
             ProgressRow(snapshot: snapshot, track: track) { spotify.seek(to: $0) }
-            controls
+            PlayerControls(spotify: spotify, snapshot: snapshot, size: .large)
         }
         .foregroundStyle(.white)
     }
 
+    @Environment(\.openArtMode) private var openArtMode
+
     private var header: some View {
         HStack(spacing: 14) {
-            ArtworkView(image: spotify.artwork.image, cornerRadius: 12)
-                .frame(width: 56, height: 56)
+            Button { openArtMode() } label: {
+                ArtworkView(image: spotify.artwork.image, cornerRadius: 12)
+                    .frame(width: 56, height: 56)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .help("Art Mode")
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.name)
                     .font(.system(size: 15, weight: .semibold))
@@ -35,22 +41,38 @@ struct PlayerCard: View {
         }
     }
 
-    private var controls: some View {
+}
+
+/// prev / play-pause / next, centered, with the sound-output button at the far right.
+struct PlayerControls: View {
+    enum Size {
+        case large, compact
+        var skip: CGFloat { self == .large ? 22 : 17 }
+        var play: CGFloat { self == .large ? 32 : 25 }
+        var spacing: CGFloat { self == .large ? 38 : 30 }
+        var output: CGFloat { self == .large ? 17 : 14 }
+    }
+
+    let spotify: SpotifyController
+    let snapshot: PlaybackSnapshot
+    var size: Size = .large
+
+    var body: some View {
         ZStack {
-            HStack(spacing: 38) {
+            HStack(spacing: size.spacing) {
                 Button { spotify.previousTrack() } label: {
-                    Image(systemName: "backward.fill").font(.system(size: 22))
+                    Image(systemName: "backward.fill").font(.system(size: size.skip))
                 }
                 .help("Previous")
                 Button { spotify.playPause() } label: {
                     Image(systemName: snapshot.state == .playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 32))
+                        .font(.system(size: size.play))
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 38, height: 38)
+                        .frame(width: size.play + 6, height: size.play + 6)
                 }
                 .help(snapshot.state == .playing ? "Pause" : "Play")
                 Button { spotify.nextTrack() } label: {
-                    Image(systemName: "forward.fill").font(.system(size: 22))
+                    Image(systemName: "forward.fill").font(.system(size: size.skip))
                 }
                 .help("Next")
             }
@@ -58,7 +80,7 @@ struct PlayerCard: View {
                 Spacer()
                 Button { SystemSettings.openSoundOutput() } label: {
                     Image(systemName: "headphones")
-                        .font(.system(size: 17))
+                        .font(.system(size: size.output))
                         .foregroundStyle(.white.opacity(0.45))
                 }
                 .help("Sound output")
@@ -66,6 +88,22 @@ struct PlayerCard: View {
         }
         .buttonStyle(PressableButtonStyle())
     }
+}
+
+/// Opens full-screen art mode. A struct rather than a bare closure so the environment
+/// value is Equatable; otherwise every view that reads it redraws on each update.
+struct ArtModeAction: Equatable {
+    let run: @MainActor () -> Void
+
+    @MainActor func callAsFunction() { run() }
+
+    /// The target (the app's single ArtModeController) never changes, so any two are equal.
+    static func == (lhs: ArtModeAction, rhs: ArtModeAction) -> Bool { true }
+}
+
+extension EnvironmentValues {
+    /// Set by the app at each view root that shows a PlayerCard.
+    @Entry var openArtMode = ArtModeAction(run: {})
 }
 
 /// Cover art, or a neutral placeholder while it loads / when there is none.
