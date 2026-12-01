@@ -10,6 +10,8 @@ struct ArtModeView: View {
     var body: some View {
         let palette = spotify.artwork.palette
         let image = spotify.artwork.image
+        // Lyrics column only when the setting is on and LRCLIB had synced lyrics.
+        let lyrics = AppSettings.shared.showLyrics ? spotify.lyrics.lyrics : nil
         GeometryReader { geo in
             let h = geo.size.height
             let coverSide = min(h * 0.36, geo.size.width * 0.4, 460)
@@ -21,19 +23,31 @@ struct ArtModeView: View {
                 VStack(spacing: 0) {
                     ClockHeader(palette: palette, height: h)
                     Spacer().frame(height: h * 0.03)
-                    ArtworkView(image: image, cornerRadius: coverSide * 0.035)
-                        .frame(width: coverSide, height: coverSide)
-                        .shadow(color: .black.opacity(0.45), radius: 32, y: 18)
-                        .id(image)                         // crossfade on track change
-                        .transition(.opacity)
-                    Spacer().frame(height: h * 0.035)
-                    if let snap = spotify.snapshot, let track = snap.track {
-                        ArtMiniPlayer(spotify: spotify, snapshot: snap, track: track, palette: palette)
-                    } else {
-                        Text("Nothing playing")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(palette.text.opacity(0.7))
+                    // Cover + player; with lyrics, they move left and lyrics fill the right.
+                    HStack(alignment: .center, spacing: lyrics == nil ? 0 : geo.size.width * 0.05) {
+                        VStack(spacing: 0) {
+                            ArtworkView(image: image, cornerRadius: coverSide * 0.035)
+                                .frame(width: coverSide, height: coverSide)
+                                .shadow(color: .black.opacity(0.45), radius: 32, y: 18)
+                                .id(image)                 // crossfade on track change
+                                .transition(.opacity)
+                            Spacer().frame(height: h * 0.035)
+                            if let snap = spotify.snapshot, let track = snap.track {
+                                ArtMiniPlayer(spotify: spotify, snapshot: snap, track: track, palette: palette)
+                            } else {
+                                Text("Nothing playing")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(palette.text.opacity(0.7))
+                            }
+                        }
+                        if let lyrics, let snap = spotify.snapshot {
+                            LyricsView(lyrics: lyrics, snapshot: snap, palette: palette, fontSize: h * 0.034)
+                                .frame(width: min(geo.size.width * 0.38, 640),
+                                       height: coverSide + h * 0.035 + 140)
+                                .transition(.opacity.combined(with: .move(edge: .trailing)))
+                        }
                     }
+                    .animation(.spring(response: 0.6, dampingFraction: 0.9), value: lyrics != nil)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(.easeInOut(duration: 0.6), value: image)

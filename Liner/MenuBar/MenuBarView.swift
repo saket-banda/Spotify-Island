@@ -35,6 +35,7 @@ struct MenuBarView: View {
             .contextMenu {
                 Button("Art Mode") { openArtMode() }
                 Toggle("Show Notch Pill", isOn: Bindable(settings).showNotchPill)
+                Toggle("Show Lyrics in Art Mode", isOn: Bindable(settings).showLyrics)
                 Divider()
                 Button("Quit Liner") { NSApp.terminate(nil) }
             }

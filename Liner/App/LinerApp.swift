@@ -20,11 +20,16 @@ struct LinerApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let spotify = SpotifyController()
-    let settings = AppSettings()
+    let settings = AppSettings.shared
     lazy var artMode = ArtModeController(spotify: spotify)
     private var notchPill: NotchPillController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Turning lyrics back on loads them for the current track right away.
+        settings.onShowLyricsChanged = { [weak self] _ in
+            guard let self else { return }
+            self.spotify.lyrics.reload(self.spotify.snapshot?.track)
+        }
         notchPill = NotchPillController(spotify: spotify, settings: settings) { [weak self] in
             self?.artMode.show()
         }

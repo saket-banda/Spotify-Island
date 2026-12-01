@@ -74,6 +74,28 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - Art mode does **not** hold a display-sleep assertion, so the system's own sleep and auto-lock are unaffected.
 - Measured: ~3–6% CPU while showing, on the built-in display.
 
+## Lyrics (Liner/Lyrics/)
+- **LRCLIB has real word timing.** Besides `syncedLyrics` (LRC, line-level), records carry `lyricsfile`, a YAML doc
+  with per-line `start_ms`/`end_ms` and, when `hasWordSync` is true, per-word or per-syllable timings (pieces with no
+  trailing space are syllables of the same word, e.g. "e" + "nough "). Priority: `lyricsfile` → LRC `syncedLyrics`
+  → nothing (plain-only or instrumental tracks show no lyrics).
+- `Lyrics.swift` is Foundation-only: the model, `LyricsfileParser` (a minimal YAML reader for exactly this shape)
+  and `LRCParser` (multiple stamps, `[offset:]`, enhanced `<mm:ss.xx>` word tags).
+- Word-timing estimate (line-only sources): spread over min(line span, 0.10s/letter + 0.3s), weighted by
+  letters + 1. Tuned against real word timings: mean word-start error 0.45s (it was 0.51s; whole-gap spread is 0.60s).
+- `LRCLIBClient` (actor): `/api/get` (title, artist, album, rounded duration), falling back to `/api/search` (cleaned
+  title, first artist, duration ±3s, preferring word sync). User-Agent `Liner/1.0`, 10s timeout. Disk cache at
+  `~/Library/Caches/app.liner.Liner/lyrics/<track id>.json`: found = kept, not found = retried after 3 days,
+  errors are not cached.
+- `LyricsStore` loads on track change (from `SpotifyController.apply`), skips ads/podcasts, and does nothing while
+  `AppSettings.shared.showLyrics` is off (nothing is sent to LRCLIB then). Toggles: right-click menu "Show Lyrics in
+  Art Mode", or L in art mode.
+- `LyricsView`: previous, current (karaoke fill per syllable via a gradient mask, wraps with `FlowLayout`), next 3.
+  TimelineView at 30fps while playing, paused otherwise. `lead` = 0.15s. With lyrics, art mode is two columns
+  (cover + player | lyrics) under the centered clock.
+- Parser test harness (not in the repo): scratchpad `lyricstest/main.swift`, compiled with `Lyrics.swift` via swiftc
+  against saved LRCLIB JSON. Rebuild it if the parsers change.
+
 ## Lock screen decision
 macOS has no supported API for third-party UI on the real lock screen (loginwindow).
 Decided with the owner (2026-11-28):
@@ -130,4 +152,6 @@ Decided with the owner (2026-11-28):
   visual test (reference/07, 08), committed and pushed (2026-12-01).
 - (c) Full-screen art mode + Liquid Glass clock + palette colors: **done**, passed the owner's visual test,
   committed and pushed (2026-12-01).
-- (d) Synced lyrics from LRCLIB, highlighted word by word: next.
+- (d) Synced lyrics from LRCLIB, highlighted word by word: **done**, passed the owner's test, committed and
+  pushed (2026-12-01).
+- (e) Idle overlay (primary) + SkyLight lock-screen experiment (off by default): next. See "Lock screen decision".

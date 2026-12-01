@@ -23,7 +23,7 @@ final class ArtModeWindow: NSWindow {
 /// Shows and hides art mode. Opened by the user (cover click, right-click menu).
 /// Phase (e) will also open it when the Mac is idle.
 ///
-/// Keys while showing: Esc closes, Space plays/pauses, ← / → skip.
+/// Keys while showing: Esc closes, Space plays/pauses, ← / → skip, L toggles lyrics.
 /// Clicking the background closes. Focus goes back to the app that was in front before.
 @MainActor
 final class ArtModeController {
@@ -112,6 +112,7 @@ final class ArtModeController {
         case 49: spotify.playPause()          // Space
         case 123: spotify.previousTrack()     // ←
         case 124: spotify.nextTrack()         // →
+        case 37: AppSettings.shared.showLyrics.toggle()   // L: lyrics on/off
         default: return false
         }
         return true
