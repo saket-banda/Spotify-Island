@@ -129,6 +129,26 @@ private struct SettingsPanel: View {
     let onBack: () -> Void
     let onArtMode: () -> Void
 
+    // Mirrors the system's login-item registration (refreshed whenever settings opens).
+    @State private var openAtLogin = LoginItem.isRequested
+    @State private var loginNeedsApproval = LoginItem.status == .requiresApproval
+    @State private var loginError: String?
+
+    private func setOpenAtLogin(_ on: Bool) {
+        do {
+            try LoginItem.set(on)
+            loginError = nil
+        } catch {
+            loginError = "Couldn't change this: \(error.localizedDescription)"
+        }
+        refreshLoginItem()
+    }
+
+    private func refreshLoginItem() {
+        openAtLogin = LoginItem.isRequested
+        loginNeedsApproval = LoginItem.status == .requiresApproval
+    }
+
     var body: some View {
         @Bindable var settings = settings
         VStack(alignment: .leading, spacing: 14) {
@@ -186,6 +206,30 @@ private struct SettingsPanel: View {
             }
 
             Divider().overlay(.white.opacity(0.15))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Open Liner at Login", isOn: Binding(get: { openAtLogin }, set: { setOpenAtLogin($0) }))
+                    .toggleStyle(.switch)
+                    .font(.system(size: 13, weight: .medium))
+                if let loginError {
+                    Label(loginError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11)).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if loginNeedsApproval {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("macOS needs your OK: allow Liner under Login Items.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11)).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Open Login Items Settings") { LoginItem.openSystemSettings() }
+                            .font(.system(size: 11))
+                    }
+                } else {
+                    Text("Liner waits in the menu bar and wakes up whenever Spotify opens.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .onAppear(perform: refreshLoginItem)
 
             Toggle("Show Notch Pill", isOn: $settings.showNotchPill)
                 .toggleStyle(.switch).font(.system(size: 13))

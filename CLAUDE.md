@@ -49,8 +49,13 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - **Context menus on a MenuBarExtra `.window` panel never open** (the owner tried a two-finger click and Control-click
   on both the icon and the panel). Never put features in `.contextMenu` there. All settings live in `SettingsPanel`
   inside `MenuBarView`, opened by the gear in the panel's top-right corner. It contains: Open Art Mode, Art Mode When
-  Idle (segmented Off/1/2/5 min), Show on Lock Screen (Experimental), Show Notch Pill, Show Lyrics in Art Mode,
-  and Quit Liner. It's an inline view swap, not a pop-up menu.
+  Idle (segmented Off/1/2/5 min), Show on Lock Screen (Experimental), Open Liner at Login, Show Notch Pill,
+  Show Lyrics in Art Mode, and Quit Liner.
+- **Open Liner at Login** (`App/LoginItem.swift`, `SMAppService.mainApp`): the owner asked for Liner to be open
+  whenever Spotify is. macOS can't launch an app when another app launches, so Liner starts at login and waits
+  (SpotifyController already reacts to Spotify launching or quitting). The registration is the source of truth;
+  it isn't stored in defaults. It handles `.requiresApproval` (with a button to System Settings' Login Items) and
+  shows errors inline. It's an inline view swap, not a pop-up menu.
 
 ## Notch pill (Liner/NotchPill/): rules learned the hard way
 - `NotchPanel` is a borderless, non-activating `NSPanel` at `.statusBar` level. It never becomes key or main and appears on all Spaces.
@@ -156,8 +161,9 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 macOS has no supported API for third-party UI on the real lock screen (loginwindow).
 Decided with the owner (2026-11-28):
 - **Primary: an in-app idle overlay.** When there's been no input for N minutes and music is playing, art mode
-  goes full-screen on all displays and dismisses on any key or mouse event. Hold a display-sleep
-  assertion while it's showing. Never block or delay the system's own auto-lock.
+  goes full-screen on all displays and dismisses on any key or mouse event. **Never hold a display-sleep
+  (or any power) assertion**: that would delay display sleep and so the auto-lock. Never block or delay
+  the system's own auto-lock. (The original plan said to hold one; it was dropped for that reason.)
 - **Experiment: the private SkyLight trick** (`SLSSpaceCreate` / `SLSSpaceSetAbsoluteLevel` /
   `SLSAddWindowsToSpaces`, loaded with `dlsym`) to show art mode on the real lock screen. Keep it behind
   an off-by-default setting, isolate it in one file, and drop it if it doesn't work on the current macOS.
@@ -214,5 +220,6 @@ Decided with the owner (2026-11-28):
   script + README: **done**, passed, committed and pushed (2026-12-01). Lock screen confirmed working.
 - Extra: lock screen lyrics + full-screen coverage with avatar/field openings: **done**; the owner said it "looks
   good enough", and it's committed and pushed (2026-12-01).
-- All planned phases (a)–(e) are complete. Possible extras: launch at login (SMAppService), a lyrics timing
+- Extra: Open Liner at Login: **done**; the owner said it works, and it's committed and pushed (2026-12-01).
+- All planned phases (a)–(e) are complete. Possible extras: a lyrics timing
   offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).
