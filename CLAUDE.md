@@ -113,9 +113,25 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - The owner's display sleep is 10 min on AC and never on battery, so the 2-min default works.
 - Lock screen experiment: `Liner/LockScreen/LockScreenExperiment.swift`, the only file using private API.
   Signatures and level 400 come from Lakr233/SkyLightWindow. Unlike that library, our panel can't become
-  key or main, ignores all mouse events, is never activated, leaves the bottom 25% of each screen uncovered,
-  and is torn down on `com.apple.screenIsUnlocked` and by a 1s watchdog. Symbols verified present on macOS 26.6.
-  The owner passed phase (e) without reporting on a real lock specifically.
+  key or main, ignores all mouse events, is never activated, and is torn down on `com.apple.screenIsUnlocked`
+  and by a 1s watchdog.
+  **Coverage (owner's request 2026-12-01): the art covers the WHOLE screen, like idle mode, but the password
+  field must stay visible.** Our layer (400) is above the entire lock screen (300), so a soft-edged hole is cut
+  over the login UI. **On macOS 26, loginwindow draws the avatar, field and hint INSIDE its full-screen window**
+  (seen while locked: loginwindow layers 2004 on the main display, 2003 external, 2001 a 30000² shield; no small
+  windows), so it can't be detected by window bounds. `LoginUIGeometry` uses measured, bottom-anchored geometry
+  on the main display only (`NSScreen.screens.first`). It started as a 280×171 square, which the owner saw as "a
+  little square" of wallpaper. Now two overlapping soft openings hug the UI: an 84pt circle for the avatar (center
+  149pt above the bottom) and a 230×62 capsule for the field + hint (50–112pt above the bottom), blur 10.
+  Measured from the owner's photo: avatar ≈121–177pt and field + hint ≈58–107pt above the bottom, ~160pt wide.
+  If the openings ever clip the field, widen them in `LoginUIGeometry`. Other screens are fully covered. Window-bounds detection is still tried first, in case a future macOS uses a separate
+  window. Each lock logs `window scan:` lines (owner/layer/bounds only) and the cut-out used.
+  **Open question:** in the owner's photo the external display (K243Y) looked uncovered even though its panel was
+  added (addWindows=0). The lock-level space may only render on the main display. Not investigated yet. Symbols verified present on macOS 26.6.
+  **Confirmed working on a real lock by the owner (2026-12-01).**
+  Lock-screen lyrics: `LockArtView` reuses `LyricsView` (display-only) in a two-column layout
+  (cover + title | lyrics) when synced lyrics exist and `showLyrics` is on. Font is 0.03 of screen height.
+  It fits the 75%-height panel with ~150pt to spare on the built-in display.
 - Debug hooks: `app.liner.debug.idle` opens idle mode.
 
 ## Release / install
@@ -185,7 +201,8 @@ Decided with the owner (2026-11-28):
 - (d) Synced lyrics from LRCLIB, highlighted word by word: **done**, passed the owner's test, committed and
   pushed (2026-12-01).
 - (e) Idle overlay + SkyLight lock-screen experiment (off by default) + gear settings view + Release install
-  script + README: **done**, owner said it passed, committed and pushed (2026-12-01). The owner didn't say
-  specifically whether the lock-screen art appeared on a real lock; ask before relying on it.
+  script + README: **done**, passed, committed and pushed (2026-12-01). Lock screen confirmed working.
+- Extra: lock screen lyrics + full-screen coverage with avatar/field openings: **done**; the owner said it "looks
+  good enough", and it's committed and pushed (2026-12-01).
 - All planned phases (a)–(e) are complete. Possible extras: launch at login (SMAppService), a lyrics timing
   offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).

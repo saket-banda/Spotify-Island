@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Observation
 import os
 
 // EXPERIMENTAL — off by default (AppSettings.lockScreenArt). Everything for showing art on the
@@ -13,8 +14,12 @@ import os
 //  • Display only. The window ignores ALL mouse events and can never become key or main, so
 //    keyboard focus stays with the system's password field and clicks pass straight through.
 //    The app is never activated while locked. (Media keys still work through Spotify itself.)
-//  • The bottom quarter of each screen is left uncovered so the system's password field and
-//    Touch ID prompt stay visible.
+//  • The system's password field must always stay visible. Our layer is above the whole lock
+//    screen, so the art covers the full screen except a soft-edged hole around the login UI
+//    (avatar, password field, "Touch ID or Enter Password") on the main display. On macOS 26 that
+//    UI is drawn inside loginwindow's full-screen window, so its position comes from measured
+//    geometry (`LoginUIGeometry`), anchored to the bottom edge. If a future macOS draws it in its
+//    own smaller window, that window's bounds are used instead (re-checked every second).
 //  • No notifications, no other windows, no text input.
 //  • Torn down on the unlock notification, AND by a watchdog that checks the session every
 //    second, so the window can't outlive the lock even if a notification is missed.
@@ -76,7 +81,7 @@ private final class SkyLight {
 private final class LockArtPanel: NSPanel {
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false
+        isOpaque = false                          // the password cut-out must be truly transparent
         backgroundColor = .clear
         hasShadow = false
         isMovable = false
@@ -93,19 +98,116 @@ private final class LockArtPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+// MARK: - Password field detection
+
+/// One soft-edged opening in the art, in a screen's view coordinates (top-left origin).
+struct LockHole: Equatable {
+    var rect: CGRect
+    var cornerRadius: CGFloat
+}
+
+/// Where the system's login UI is on one screen. Empty = this screen shows no login UI → fully covered.
+@MainActor
+@Observable
+private final class LockCutout {
+    var holes: [LockHole] = []
+}
+
+/// Where macOS 26 draws the lock screen's login UI, measured from the owner's lock screen photos
+/// (built-in 1710×1107 display, 2026-12-01). It's centered horizontally, at fixed point sizes
+/// anchored to the bottom edge. Measured, in points above the bottom edge:
+///   • avatar: a ~56pt circle spanning ≈121–177 (center ≈149)
+///   • password field + "Touch ID or Enter Password": ≈160pt wide, spanning ≈58–107
+/// The openings hug those two shapes (a circle and a rounded strip that overlap into one shape)
+/// with ~12pt+ margins, instead of one square. That keeps the wallpaper showing through to a minimum.
+/// Only the main display (the one with the menu bar) shows the login UI.
+enum LoginUIGeometry {
+    static let avatarCenterAboveBottom: CGFloat = 149
+    static let avatarHoleDiameter: CGFloat = 84
+    static let fieldHoleWidth: CGFloat = 230             // room for longer hints (e.g. after a wrong password)
+    static let fieldHoleBottomAboveBottom: CGFloat = 50
+    static let fieldHoleTopAboveBottom: CGFloat = 112
+
+    static func holes(screenSize s: CGSize) -> [LockHole] {
+        let d = avatarHoleDiameter
+        let avatar = CGRect(x: (s.width - d) / 2, y: s.height - avatarCenterAboveBottom - d / 2, width: d, height: d)
+        let fieldHeight = fieldHoleTopAboveBottom - fieldHoleBottomAboveBottom
+        let field = CGRect(x: (s.width - fieldHoleWidth) / 2, y: s.height - fieldHoleTopAboveBottom,
+                           width: fieldHoleWidth, height: fieldHeight)
+        return [LockHole(rect: avatar, cornerRadius: d / 2),
+                LockHole(rect: field, cornerRadius: fieldHeight / 2)]
+    }
+
+    static func showsLoginUI(_ screen: NSScreen) -> Bool {
+        screen == NSScreen.screens.first      // the main display
+    }
+}
+
+private enum LoginWindowScan {
+    private static let log = Logger(subsystem: "app.liner.Liner", category: "lockscreen")
+
+    /// Bounds of loginwindow's password UI on `screen`: the union of its on-screen windows that
+    /// are smaller than the screen and sit in its lower half. (The full-screen loginwindow
+    /// windows are the wallpaper/shield and are ignored.) Uses only window owner and bounds.
+    static func passwordRect(on screen: NSScreen) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        let screenCG = cgFrame(of: screen)
+        var union: CGRect?
+        for w in list where (w[kCGWindowOwnerName as String] as? String) == "loginwindow" {
+            guard let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: dict),
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  screenCG.intersects(r),
+                  r.width < screenCG.width * 0.8,
+                  r.height < screenCG.height * 0.5,
+                  r.midY > screenCG.midY                 // lower half (CG coordinates grow downward)
+            else { continue }
+            union = union.map { $0.union(r) } ?? r
+        }
+        return union?.offsetBy(dx: -screenCG.minX, dy: -screenCG.minY)
+    }
+
+    /// Diagnostics: every loginwindow window and anything above the normal window layers, with
+    /// owner, layer and bounds only (no titles or contents). Logged once per lock, so a missed
+    /// detection can be fixed from one lock/unlock.
+    static func logWindows() {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        else { log.error("window scan: CGWindowListCopyWindowInfo returned nil"); return }
+        for w in list {
+            let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            guard owner == "loginwindow" || layer > 25 else { continue }
+            let b = (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+            let alpha = w[kCGWindowAlpha as String] as? Double ?? 1
+            log.notice("window scan: \(owner, privacy: .public) layer=\(layer, privacy: .public) alpha=\(alpha, privacy: .public) x=\(Int(b.minX), privacy: .public) y=\(Int(b.minY), privacy: .public) w=\(Int(b.width), privacy: .public) h=\(Int(b.height), privacy: .public)")
+        }
+    }
+
+    /// The screen's frame in CoreGraphics global coordinates (origin top-left of the main display).
+    static func cgFrame(of screen: NSScreen) -> CGRect {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let f = screen.frame
+        return CGRect(x: f.minX, y: primaryHeight - f.maxY, width: f.width, height: f.height)
+    }
+}
+
 // MARK: - Controller
 
 @MainActor
 final class LockScreenArtController {
+    private struct Entry {
+        let panel: LockArtPanel
+        let screen: NSScreen
+        let cutout: LockCutout
+    }
+
     private let spotify: SpotifyController
     private let settings: AppSettings
-    private var panels: [LockArtPanel] = []
+    private var entries: [Entry] = []
     private var watchdog: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private static let log = Logger(subsystem: "app.liner.Liner", category: "lockscreen")
-
-    /// Fraction of each screen's height, from the bottom, that is never covered.
-    static let uncoveredBottom: CGFloat = 0.25
 
     init(spotify: SpotifyController, settings: AppSettings) {
         self.spotify = spotify
@@ -120,7 +222,7 @@ final class LockScreenArtController {
     }
 
     private func didLock() {
-        guard settings.lockScreenArt, panels.isEmpty,
+        guard settings.lockScreenArt, entries.isEmpty,
               let snap = spotify.snapshot, snap.track != nil, snap.state != .stopped
         else { return }
         guard let skyLight = SkyLight.shared else {
@@ -129,87 +231,144 @@ final class LockScreenArtController {
         }
 
         for screen in NSScreen.screens {
-            let f = screen.frame
-            let cut = (f.height * Self.uncoveredBottom).rounded()
-            let frame = NSRect(x: f.minX, y: f.minY + cut, width: f.width, height: f.height - cut)
-            let panel = LockArtPanel(frame: frame)
-            let host = NSHostingView(rootView: LockArtView(spotify: spotify, screenHeight: f.height))
+            let cutout = LockCutout()
+            cutout.holes = Self.loginUIHoles(on: screen)         // in place from the first frame
+            let panel = LockArtPanel(frame: screen.frame)       // the whole screen
+            let host = NSHostingView(rootView: LockArtView(spotify: spotify, screenSize: screen.frame.size, cutout: cutout))
             host.sizingOptions = []
             panel.contentView = PassiveContainerView(hosting: host)
-            panel.setFrame(frame, display: false)
+            panel.setFrame(screen.frame, display: false)
             let err = skyLight.moveToLockScreenSpace(panel)
             panel.orderFrontRegardless()          // never makeKey: the password field keeps focus
-            panels.append(panel)
+            entries.append(Entry(panel: panel, screen: screen, cutout: cutout))
             Self.log.notice("lock screen panel on \(screen.localizedName, privacy: .public): addWindows=\(err, privacy: .public)")
         }
 
-        // Watchdog: if the session is unlocked and we somehow missed the notification, tear down.
+        // Watchdog: tear down if the session is unlocked (even if the notification was missed),
+        // and keep the password cut-out on top of loginwindow's password UI as it appears or moves.
         watchdog = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.updateCutouts(logDiagnostics: true)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
                 if !SessionState.isScreenLocked { self.tearDown(reason: "watchdog: session unlocked"); return }
+                self.updateCutouts(logDiagnostics: false)
             }
         }
+    }
+
+    private func updateCutouts(logDiagnostics: Bool) {
+        if logDiagnostics { LoginWindowScan.logWindows() }
+        for e in entries {
+            let holes = Self.loginUIHoles(on: e.screen)
+            guard holes != e.cutout.holes || logDiagnostics else { continue }
+            if holes != e.cutout.holes {
+                withAnimation(.easeInOut(duration: 0.3)) { e.cutout.holes = holes }
+            }
+            if holes.isEmpty {
+                Self.log.notice("no login UI on \(e.screen.localizedName, privacy: .public): fully covered")
+            }
+            for h in holes {
+                Self.log.notice("login UI opening on \(e.screen.localizedName, privacy: .public): x=\(Int(h.rect.minX), privacy: .public) y=\(Int(h.rect.minY), privacy: .public) w=\(Int(h.rect.width), privacy: .public) h=\(Int(h.rect.height), privacy: .public)")
+            }
+        }
+    }
+
+    /// A separate loginwindow window if macOS draws one (none on macOS 26), else the measured
+    /// avatar + field shapes on the main display, else none (this screen has no login UI).
+    private static func loginUIHoles(on screen: NSScreen) -> [LockHole] {
+        if let detected = LoginWindowScan.passwordRect(on: screen) {
+            return [LockHole(rect: detected.insetBy(dx: -16, dy: -12), cornerRadius: 20)]
+        }
+        return LoginUIGeometry.showsLoginUI(screen) ? LoginUIGeometry.holes(screenSize: screen.frame.size) : []
     }
 
     private func tearDown(reason: String) {
         watchdog?.cancel()
         watchdog = nil
-        guard !panels.isEmpty else { return }
-        panels.forEach { $0.orderOut(nil) }
-        panels = []
+        guard !entries.isEmpty else { return }
+        entries.forEach { $0.panel.orderOut(nil) }
+        entries = []
         Self.log.notice("lock screen art removed (\(reason, privacy: .public))")
     }
 }
 
 // MARK: - View
 
-/// Art mode for the lock screen: same backdrop, glass clock and cover, with now-playing text
-/// instead of buttons (nothing on the lock screen is clickable). The backdrop fades out at the
-/// bottom edge into the uncovered strip where the system's password field is.
+/// Art mode for the lock screen, covering the whole screen like idle mode: blurred art backdrop,
+/// glass clock, cover with now-playing text (nothing is clickable), and synced lyrics in a second
+/// column when available. A soft-edged hole is cut around the system's password UI.
 private struct LockArtView: View {
     let spotify: SpotifyController
-    /// Full screen height, so sizes match art mode even though the panel is shorter.
-    let screenHeight: CGFloat
+    let screenSize: CGSize
+    let cutout: LockCutout
 
     var body: some View {
         let palette = spotify.artwork.palette
         let image = spotify.artwork.image
-        let h = screenHeight
+        let h = screenSize.height
+        let w = screenSize.width
         let coverSide = min(h * 0.3, 400)
+        let lyrics = AppSettings.shared.showLyrics ? spotify.lyrics.lyrics : nil
         ZStack {
             ArtBackdrop(image: image, palette: palette)
-                .mask {
-                    LinearGradient(stops: [.init(color: .black, location: 0),
-                                           .init(color: .black, location: 0.82),
-                                           .init(color: .clear, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
             VStack(spacing: 0) {
                 ClockHeader(palette: palette, height: h)
                 Spacer().frame(height: h * 0.025)
-                ArtworkView(image: image, cornerRadius: coverSide * 0.035)
-                    .frame(width: coverSide, height: coverSide)
-                    .shadow(color: .black.opacity(0.45), radius: 28, y: 14)
-                Spacer().frame(height: h * 0.025)
-                if let track = spotify.snapshot?.track {
-                    VStack(spacing: 3) {
-                        Text(track.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        Text(track.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                HStack(alignment: .center, spacing: lyrics == nil ? 0 : w * 0.05) {
+                    VStack(spacing: 0) {
+                        ArtworkView(image: image, cornerRadius: coverSide * 0.035)
+                            .frame(width: coverSide, height: coverSide)
+                            .shadow(color: .black.opacity(0.45), radius: 28, y: 14)
+                        Spacer().frame(height: h * 0.025)
+                        if let track = spotify.snapshot?.track {
+                            VStack(spacing: 3) {
+                                Text(track.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text(track.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 12)
+                            .glassEffect(.regular.tint(palette.background.opacity(0.35)),
+                                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    .glassEffect(.regular.tint(palette.background.opacity(0.35)),
-                                 in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    if let lyrics, let snap = spotify.snapshot {
+                        LyricsView(lyrics: lyrics, snapshot: snap, palette: palette, fontSize: h * 0.03)
+                            .frame(width: min(w * 0.38, 640), height: coverSide + h * 0.025 + 70)
+                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    }
                 }
+                .animation(.spring(response: 0.6, dampingFraction: 0.9), value: lyrics != nil)
                 Spacer(minLength: 0)
             }
             .padding(.top, h * 0.06)
         }
+        .mask { CutoutMask(holes: cutout.holes) }   // keep the login UI visible
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .allowsHitTesting(false)
+    }
+}
+
+/// Opaque everywhere except soft-edged openings over the login UI (none = fully covered).
+/// The openings overlap, so the avatar circle and the field strip read as one smooth shape.
+private struct CutoutMask: View {
+    let holes: [LockHole]
+
+    var body: some View {
+        if holes.isEmpty {
+            Color.black                      // no login UI on this screen: cover it completely
+        } else {
+            Canvas { ctx, size in
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                ctx.blendMode = .destinationOut
+                ctx.addFilter(.blur(radius: 10))
+                for h in holes {
+                    ctx.fill(Path(roundedRect: h.rect, cornerRadius: h.cornerRadius), with: .color(.black))
+                }
+            }
+        }
     }
 }

@@ -19,8 +19,8 @@ light up word by word.
   LRCLIB has it and estimated timing otherwise, and they're cached on disk.
 - **Idle art mode.** After a few minutes without input while music plays, art mode opens on
   every display. Any key or mouse movement closes it.
-- **Lock screen (experimental, off by default).** Shows art mode on the real lock screen.
-  See "Lock screen" below.
+- **Lock screen (experimental, off by default).** Shows art mode on the real lock screen,
+  with synced lyrics when available. See "Lock screen" below.
 
 Liner controls Spotify through AppleScript, so it needs no API keys or Spotify developer
 account and works with free accounts.
@@ -91,8 +91,10 @@ macOS update. It's off by default, and all its code is in
 It's built so that it can't get in the way of unlocking:
 
 - It's display-only: it ignores the mouse, never takes keyboard focus and never activates the app.
-- The bottom quarter of the screen stays uncovered, so the system's password field and
-  Touch ID prompt are always visible.
+  Lyrics there are display-only too, and follow the **Show Lyrics in Art Mode** setting.
+- The art covers the whole screen except a soft hole over the system's login UI (avatar,
+  password field and Touch ID hint) at the bottom of the main display, so the password field
+  is always visible.
 - It's removed as soon as the Mac unlocks. A watchdog also checks every second, in case the
   unlock notification is missed.
 
