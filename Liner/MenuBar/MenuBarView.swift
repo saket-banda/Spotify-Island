@@ -17,29 +17,53 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The menu bar panel: a black player card (reference/06-player-card-TARGET.png).
-/// No visible Quit button. Quit is on right-click and ⌘Q.
+/// The menu bar panel: a black player card (reference/06-player-card-TARGET.png), with a gear
+/// button (top-right) that swaps in the settings view.
+///
+/// Settings live in the panel, not a context menu: context menus on a MenuBarExtra `.window`
+/// panel never open (the owner couldn't reach them with a two-finger click or Control-click).
 struct MenuBarView: View {
     let spotify: SpotifyController
     let settings: AppSettings
     @Environment(\.openArtMode) private var openArtMode
+    @State private var showingSettings = false
 
     var body: some View {
-        content
-            .padding(.horizontal, 22)
-            .padding(.top, 20)
-            .padding(.bottom, 18)
-            .frame(width: 360)
-            .background(Color.black)
-            .environment(\.colorScheme, .dark)
-            .contextMenu {
-                Button("Art Mode") { openArtMode() }
-                Toggle("Show Notch Pill", isOn: Bindable(settings).showNotchPill)
-                Toggle("Show Lyrics in Art Mode", isOn: Bindable(settings).showLyrics)
-                Divider()
-                Button("Quit Liner") { NSApp.terminate(nil) }
+        Group {
+            if showingSettings {
+                SettingsPanel(settings: settings,
+                              onBack: { withAnimation(.easeInOut(duration: 0.2)) { showingSettings = false } },
+                              onArtMode: { showingSettings = false; openArtMode() })
+                    .transition(.opacity)
+            } else {
+                content
+                    .transition(.opacity)
             }
-            .background { hiddenShortcuts }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 20)
+        .padding(.bottom, 18)
+        .frame(width: 360)
+        .background(Color.black)
+        .overlay(alignment: .topTrailing) {
+            if !showingSettings {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showingSettings = true }
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .help("Settings")
+                .padding(.top, 2)
+                .padding(.trailing, 4)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .background { hiddenShortcuts }
     }
 
     @ViewBuilder private var content: some View {
@@ -66,6 +90,7 @@ struct MenuBarView: View {
         case .connected(let snap):
             if let track = snap.track {
                 PlayerCard(spotify: spotify, snapshot: snap, track: track)
+                    .padding(.top, 6)        // room for the gear above the waveform glyph
             } else {
                 message("Nothing playing", "Pick something in Spotify.")
             }
@@ -83,6 +108,7 @@ struct MenuBarView: View {
             action()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 20)              // don't run under the gear
     }
 
     /// Invisible buttons that only exist for their keyboard shortcuts.
@@ -94,5 +120,80 @@ struct MenuBarView: View {
         .opacity(0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// All of Liner's settings, shown inside the menu bar panel.
+private struct SettingsPanel: View {
+    let settings: AppSettings
+    let onBack: () -> Void
+    let onArtMode: () -> Void
+
+    var body: some View {
+        @Bindable var settings = settings
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 6) {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .help("Back")
+                Text("Settings").font(.system(size: 15, weight: .semibold))
+                Spacer()
+            }
+
+            Button(action: onArtMode) {
+                Label("Open Art Mode", systemImage: "photo.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+            .buttonStyle(PressableButtonStyle())
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Art Mode When Idle").font(.system(size: 13, weight: .medium))
+                Picker("Art Mode When Idle", selection: $settings.idleMinutes) {
+                    Text("Off").tag(0)
+                    Text("1 min").tag(1)
+                    Text("2 min").tag(2)
+                    Text("5 min").tag(5)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text("Opens on all displays after this long without input while music plays.")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Show on Lock Screen (Experimental)", isOn: $settings.lockScreenArt)
+                    .toggleStyle(.switch)
+                    .font(.system(size: 13, weight: .medium))
+                Text("Display-only; may stop working after a macOS update.")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            }
+
+            Divider().overlay(.white.opacity(0.15))
+
+            Toggle("Show Notch Pill", isOn: $settings.showNotchPill)
+                .toggleStyle(.switch).font(.system(size: 13))
+            Toggle("Show Lyrics in Art Mode", isOn: $settings.showLyrics)
+                .toggleStyle(.switch).font(.system(size: 13))
+
+            Divider().overlay(.white.opacity(0.15))
+
+            Button { NSApp.terminate(nil) } label: {
+                Text("Quit Liner").font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle())
+        }
+        .foregroundStyle(.white)
     }
 }

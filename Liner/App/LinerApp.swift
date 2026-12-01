@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = AppSettings.shared
     lazy var artMode = ArtModeController(spotify: spotify)
     private var notchPill: NotchPillController?
+    private var idleWatcher: IdleWatcher?
+    private var lockScreenArt: LockScreenArtController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Turning lyrics back on loads them for the current track right away.
@@ -33,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notchPill = NotchPillController(spotify: spotify, settings: settings) { [weak self] in
             self?.artMode.show()
         }
-        _ = artMode   // create now so its debug hook is listening from launch
+        idleWatcher = IdleWatcher(spotify: spotify, artMode: artMode, settings: settings)
+        lockScreenArt = LockScreenArtController(spotify: spotify, settings: settings)   // inert unless enabled
     }
 }

@@ -19,7 +19,7 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   pure black with large rounded corners. The cover (~56pt, rounded) sits left, with a semibold white title and gray
   artist, and a waveform glyph on the right. Below: elapsed time | a thin gray scrubber | total time, then big
   centered prev/pause/next and a dim headphones (output) button on the far right. No Quit button.
-  (Quit is on right-click and ⌘Q.)
+  (Quit is in the gear settings view and ⌘Q.)
 - Styling feedback workflow: the owner puts a screenshot of Liner next to a reference shot here and gives specific notes.
 
 ## Tech decisions (fixed unless the owner says otherwise)
@@ -45,6 +45,13 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - **Liquid Glass:** use `.glassEffect` directly. There's no fallback path, because the target is macOS 26.
 - Info.plist and entitlements live in `Config/`, outside the synced `Liner/` folder, so they aren't copied as resources.
 
+## Menu bar panel settings
+- **Context menus on a MenuBarExtra `.window` panel never open** (the owner tried a two-finger click and Control-click
+  on both the icon and the panel). Never put features in `.contextMenu` there. All settings live in `SettingsPanel`
+  inside `MenuBarView`, opened by the gear in the panel's top-right corner. It contains: Open Art Mode, Art Mode When
+  Idle (segmented Off/1/2/5 min), Show on Lock Screen (Experimental), Show Notch Pill, Show Lyrics in Art Mode,
+  and Quit Liner. It's an inline view swap, not a pop-up menu.
+
 ## Notch pill (Liner/NotchPill/): rules learned the hard way
 - `NotchPanel` is a borderless, non-activating `NSPanel` at `.statusBar` level. It never becomes key or main and appears on all Spaces.
 - **Never make the NSHostingView the panel's contentView.** Over the notch, resizes change the safe-area insets and
@@ -65,8 +72,8 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   and returns focus to the previously frontmost app on close. Keys (local monitor): Esc closes, Space plays/pauses,
   ←/→ skip. A click on the background closes it.
 - Opened by clicking the cover in any PlayerCard (environment value `openArtMode`, an `ArtModeAction`, which is
-  Equatable on purpose; a bare closure in `@Entry` makes every reader redraw), or from the menu panel's right-click
-  menu "Art Mode". Debug builds: post `app.liner.debug.artmode` to toggle it.
+  Equatable on purpose; a bare closure in `@Entry` makes every reader redraw), or "Open Art Mode" in the panel's
+  gear settings view. Debug builds: post `app.liner.debug.artmode` to toggle it.
 - Glass clock: `GlyphShape` turns the time string's glyphs (heavy serif, New York) into a Shape via CoreText,
   then `.glassEffect(.clear.tint(accent), in: GlyphShape)`, plus a faint fill and a rim stroke.
 - Colors: `ArtPalette.from(image)` (24×24 downsample: average → background, top-10% vibrant → accent/text).
@@ -88,13 +95,36 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   `~/Library/Caches/app.liner.Liner/lyrics/<track id>.json`: found = kept, not found = retried after 3 days,
   errors are not cached.
 - `LyricsStore` loads on track change (from `SpotifyController.apply`), skips ads/podcasts, and does nothing while
-  `AppSettings.shared.showLyrics` is off (nothing is sent to LRCLIB then). Toggles: right-click menu "Show Lyrics in
-  Art Mode", or L in art mode.
+  `AppSettings.shared.showLyrics` is off (nothing is sent to LRCLIB then). Toggles: "Show Lyrics in Art Mode"
+  in the gear settings view, or L in art mode.
 - `LyricsView`: previous, current (karaoke fill per syllable via a gradient mask, wraps with `FlowLayout`), next 3.
   TimelineView at 30fps while playing, paused otherwise. `lead` = 0.15s. With lyrics, art mode is two columns
   (cover + player | lyrics) under the centered clock.
 - Parser test harness (not in the repo): scratchpad `lyricstest/main.swift`, compiled with `Lyrics.swift` via swiftc
   against saved LRCLIB JSON. Rebuild it if the parsers change.
+
+## Idle overlay and lock screen (phase e)
+- `IdleWatcher` checks every 5s. It shows idle art mode (`ArtModeController.show(mode: .idle)`, on every screen) when
+  `idleMinutes` > 0 (default 2), Spotify is playing, idle time ≥ the delay (`CGEventSource.secondsSinceLastEventType`),
+  the screen isn't locked (`CGSSessionScreenIsLocked`), the display is awake, and no other process (not Spotify, not
+  Liner) holds a PreventUserIdleDisplaySleep assertion (video, presentations). **No power assertions are ever held.**
+- Idle mode closes on any key (local monitor; the app is activated so the key doesn't reach the app underneath),
+  or on any input detected by polling idle time every 250ms (1s grace after showing). It also closes on `com.apple.screenIsLocked`.
+- The owner's display sleep is 10 min on AC and never on battery, so the 2-min default works.
+- Lock screen experiment: `Liner/LockScreen/LockScreenExperiment.swift`, the only file using private API.
+  Signatures and level 400 come from Lakr233/SkyLightWindow. Unlike that library, our panel can't become
+  key or main, ignores all mouse events, is never activated, leaves the bottom 25% of each screen uncovered,
+  and is torn down on `com.apple.screenIsUnlocked` and by a 1s watchdog. Symbols verified present on macOS 26.6.
+  The owner passed phase (e) without reporting on a real lock specifically.
+- Debug hooks: `app.liner.debug.idle` opens idle mode.
+
+## Release / install
+- `scripts/install.sh`: Release build → `/Applications/Liner.app` (only replaces an existing app whose bundle ID is
+  `app.liner.Liner`), quits running copies, launches it. Release has hardened runtime on, and
+  `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` so there's no get-task-allow. It's ad-hoc signed, so macOS asks again
+  for Automation permission after each install.
+- README.md (public) documents features, build/install, permissions, privacy and the lock screen caveats. It doesn't
+  mention Canopy.
 
 ## Lock screen decision
 macOS has no supported API for third-party UI on the real lock screen (loginwindow).
@@ -126,7 +156,7 @@ Decided with the owner (2026-11-28):
   Output goes to `build/Build/Products/<Config>/Liner.app`, and the log to `build/last-build-<Config>.log`.
   Don't change the owner's Conda setup.
 - Quick compile check without Xcode: `xcrun --sdk macosx swiftc -typecheck -target arm64-apple-macos26.0 -swift-version 5 $(find Liner -name '*.swift')`
-- Release + install: see the README section added at the end of phase (e).
+- Release + install: `scripts/install.sh` (see "Release / install" below).
 
 ## Git
 - `Canopy/` is its own git repo (branch `main`). Note that the owner's **home folder is also a git repo**, so always
@@ -154,4 +184,8 @@ Decided with the owner (2026-11-28):
   committed and pushed (2026-12-01).
 - (d) Synced lyrics from LRCLIB, highlighted word by word: **done**, passed the owner's test, committed and
   pushed (2026-12-01).
-- (e) Idle overlay (primary) + SkyLight lock-screen experiment (off by default): next. See "Lock screen decision".
+- (e) Idle overlay + SkyLight lock-screen experiment (off by default) + gear settings view + Release install
+  script + README: **done**, owner said it passed, committed and pushed (2026-12-01). The owner didn't say
+  specifically whether the lock-screen art appeared on a real lock; ask before relying on it.
+- All planned phases (a)–(e) are complete. Possible extras: launch at login (SMAppService), a lyrics timing
+  offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).
