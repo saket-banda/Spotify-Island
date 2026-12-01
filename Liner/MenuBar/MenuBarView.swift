@@ -17,105 +17,79 @@ struct MenuBarLabel: View {
     }
 }
 
+/// The menu bar panel: a black player card (reference/06-player-card-TARGET.png).
+/// No visible Quit button. Quit is on right-click and ⌘Q.
 struct MenuBarView: View {
     let spotify: SpotifyController
+    let settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            content
-            Divider()
-            HStack {
-                Spacer()
+        content
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
+            .frame(width: 360)
+            .background(Color.black)
+            .environment(\.colorScheme, .dark)
+            .contextMenu {
+                Toggle("Show Notch Pill", isOn: Bindable(settings).showNotchPill)
+                Divider()
                 Button("Quit Liner") { NSApp.terminate(nil) }
-                    .keyboardShortcut("q")
             }
-        }
-        .padding(14)
-        .frame(width: 300)
+            .background { hiddenShortcuts }
     }
 
     @ViewBuilder private var content: some View {
         switch spotify.status {
         case .notRunning:
-            message("Spotify isn't running", "Start Spotify to see what's playing.")
-            Button("Open Spotify") { spotify.launchSpotify() }
+            message("Spotify isn't running", "Start Spotify to see what's playing.") {
+                Button("Open Spotify") { spotify.launchSpotify() }
+            }
         case .notInstalled:
             message("Spotify isn't installed", "Liner needs the Spotify desktop app.")
         case .connecting:
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 message("Connecting to Spotify…",
                         "If macOS asks whether Liner may control Spotify, click Allow.")
             }
         case .notAuthorized:
             message("Liner can't control Spotify",
-                    "Allow it in System Settings › Privacy & Security › Automation › Liner › Spotify.")
-            Button("Open Automation Settings") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-                    NSWorkspace.shared.open(url)
-                }
+                    "Allow it in System Settings › Privacy & Security › Automation › Liner › Spotify.") {
+                Button("Open Automation Settings") { SystemSettings.openAutomationPrivacy() }
             }
         case .error(let msg):
             message("Something went wrong", msg)
         case .connected(let snap):
             if let track = snap.track {
-                NowPlayingSection(spotify: spotify, snapshot: snap, track: track)
+                PlayerCard(spotify: spotify, snapshot: snap, track: track)
             } else {
                 message("Nothing playing", "Pick something in Spotify.")
             }
         }
     }
 
-    private func message(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline)
-            Text(detail).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct NowPlayingSection: View {
-    let spotify: SpotifyController
-    let snapshot: PlaybackSnapshot
-    let track: Track
-
-    var body: some View {
+    private func message(_ title: String, _ detail: String,
+                         @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.name).font(.headline).lineLimit(2)
-                Text(track.artist).foregroundStyle(.secondary).lineLimit(1)
-                Text(track.album).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Text(detail).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
-                let pos = snapshot.position(at: ctx.date)
-                VStack(spacing: 2) {
-                    ProgressView(value: track.duration > 0 ? pos / track.duration : 0)
-                        .progressViewStyle(.linear)
-                    HStack {
-                        Text(pos.mmss)
-                        Spacer()
-                        Text("-" + max(0, track.duration - pos).mmss)
-                    }
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                }
-            }
-
-            HStack(spacing: 28) {
-                Spacer()
-                Button { spotify.previousTrack() } label: { Image(systemName: "backward.fill") }
-                Button { spotify.playPause() } label: {
-                    Image(systemName: snapshot.state == .playing ? "pause.fill" : "play.fill")
-                        .font(.title2)
-                }
-                .keyboardShortcut(.space, modifiers: [])
-                Button { spotify.nextTrack() } label: { Image(systemName: "forward.fill") }
-                Spacer()
-            }
-            .buttonStyle(.plain)
-            .font(.title3)
+            action()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Invisible buttons that only exist for their keyboard shortcuts.
+    private var hiddenShortcuts: some View {
+        ZStack {
+            Button("") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            Button("") { spotify.playPause() }.keyboardShortcut(.space, modifiers: [])
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

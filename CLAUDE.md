@@ -9,11 +9,18 @@ its assets, icons, wording or branding, and don't call this app Canopy.
 App name: **Liner** (as in liner notes), confirmed by the owner. The folder is still called `Canopy/`, and that's fine.
 
 ## Visual reference
-Screenshots live in `reference/`. Look at them before doing any UI work:
+Screenshots live in `reference/` (local only and git-ignored, because the repo is public; see Git). Look at them before doing any UI work:
 - `01-notch-pill-desktop.webp`: a black now-playing pill hanging from the notch, with art, title/artist, a waveform glyph, a scrubber with times, prev/pause/next and an output-device button.
 - `02-art-mode-lockscreen-TARGET.webp`: **the target look for art mode and the lock screen.** Album art fills the screen as a blurred, enlarged backdrop, with the sharp cover centered, date + big clock above it and a translucent mini player below.
 - `03-lockscreen-glass-clock-and-player.webp`: the Liquid Glass clock (a refractive serif numeral), a status row (weather, battery, headphones battery), and the glass player above the password field.
 - `04-lockscreen-full-device.webp`: the same layout on a full device.
+- `05-liner-panel-before.png`: Liner's first menu panel (system gray, no art, a "Quit Liner" button). This is **not** the target.
+- `06-player-card-TARGET.png`: **the target for the player card** (the menu panel, and later the notch pill). It's
+  pure black with large rounded corners. The cover (~56pt, rounded) sits left, with a semibold white title and gray
+  artist, and a waveform glyph on the right. Below: elapsed time | a thin gray scrubber | total time, then big
+  centered prev/pause/next and a dim headphones (output) button on the far right. No Quit button.
+  (Quit is on right-click and ⌘Q.)
+- Styling feedback workflow: the owner puts a screenshot of Liner next to a reference shot here and gives specific notes.
 
 ## Tech decisions (fixed unless the owner says otherwise)
 - Swift + SwiftUI, deployment target **macOS 26 only** (the owner's Mac runs 26; no fallbacks for older macOS), Apple Silicon only (arm64). App entry uses `MenuBarExtra`. `LSUIElement = YES` (no Dock icon).
@@ -26,8 +33,10 @@ Screenshots live in `reference/`. Look at them before doing any UI work:
   - AppleScript gotcha: short variable names like `st` are reserved ("1st") and fail with -2741. Use long names.
     `scripts/check-applescript.sh` compiles the embedded scripts, and `build.sh` runs it first.
   - Wrap every `tell` in `with timeout of 3 seconds` so a Spotify that's still launching can't block the script queue.
-  - Diagnose with `log show --last 5m --style compact --predicate 'subsystem == "app.liner.Liner"'`
-    (status changes are logged at notice level, script errors at error level).
+  - Diagnose with `/usr/bin/log show --last 5m --style compact --predicate 'subsystem == "app.liner.Liner"'`.
+    **Use the full path `/usr/bin/log`**: in zsh, bare `log` is a shell builtin that silently prints nothing.
+    Categories: `spotify` (status changes at notice level, script errors at error level) and `notch` (hover and window frames).
+    Crash reports are in `~/Library/Logs/DiagnosticReports/Liner-*.ips`, with the reason in `lastExceptionBacktrace`.
   - Never launch Spotify by accident. Check `NSRunningApplication` for `com.spotify.client` before sending any script. Show a "Spotify isn't running" state.
   - Info.plist has `NSAppleEventsUsageDescription`. The entitlements have `com.apple.security.automation.apple-events`. Hardened runtime is on and **App Sandbox is off**.
 - The **Spotify Web API** is an optional later phase, only for things AppleScript can't do (queue, liked songs, search). **Ask the owner before adding it.**
@@ -35,6 +44,20 @@ Screenshots live in `reference/`. Look at them before doing any UI work:
 - **Colors** are extracted from the album art (downsample, then pick dominant/vibrant colors) and drive the backgrounds and text tint.
 - **Liquid Glass:** use `.glassEffect` directly. There's no fallback path, because the target is macOS 26.
 - Info.plist and entitlements live in `Config/`, outside the synced `Liner/` folder, so they aren't copied as resources.
+
+## Notch pill (Liner/NotchPill/): rules learned the hard way
+- `NotchPanel` is a borderless, non-activating `NSPanel` at `.statusBar` level. It never becomes key or main and appears on all Spaces.
+- **Never make the NSHostingView the panel's contentView.** Over the notch, resizes change the safe-area insets and
+  start an AppKit layout loop that crashes with NSGenericException. Host it inside `PassiveContainerView`,
+  set `sizingOptions = []`, and put `.ignoresSafeArea()` on the root view.
+- The window is always exactly the pill's current size, so the invisible area never blocks clicks. It grows
+  *before* the expand animation and shrinks ~380ms *after* collapse via a Task. **Don't use `withAnimation`'s
+  completion callback**: it never fires in this non-key panel.
+- Expected frames on the built-in display: collapsed 279×33, expanded 400×211, centered at x = screen midX.
+- Debug builds can expand or collapse it from Terminal by posting the distributed notifications
+  `app.liner.debug.expand` / `app.liner.debug.collapse`. This shell can't take screenshots (no Screen Recording
+  permission), so the owner does visual checks.
+- The menu bar panel and the expanded pill share `Player/PlayerCard.swift`.
 
 ## Lock screen decision
 macOS has no supported API for third-party UI on the real lock screen (loginwindow).
@@ -71,9 +94,23 @@ Decided with the owner (2026-11-28):
 ## Git
 - `Canopy/` is its own git repo (branch `main`). Note that the owner's **home folder is also a git repo**, so always
   run git from inside `Canopy/` and check `git rev-parse --show-toplevel` if anything looks odd.
-- **Commit once per phase, only after it builds AND the owner says it passed their testing.** Don't commit
-  untested phases, and don't push. There's no remote.
+- Remote: `origin` = `https://github.com/saket-banda/Spotify-Island.git` (HTTPS, credentials from the macOS keychain).
+- **After each phase passes the owner's testing:** (1) commit with a clear message, e.g. `Phase (b): notch pill`,
+  then (2) `git push origin main`. Never commit or push an untested phase.
+- **Before every push:** make sure nothing secret is staged or tracked (API keys, tokens, `.env` files, certificates),
+  and check `git check-ignore build/`.
+- **The repo is PUBLIC** (owner confirmed 2026-12-01). `reference/` holds third-party screenshots, so it's
+  git-ignored and kept **local only**. It was removed from the phase (a) commit before anything was pushed, so
+  it was never published. Never `git add -f` anything under `reference/`, and never commit other third-party images.
+  A fresh clone has no `reference/` folder; ask the owner for the screenshots if they're missing.
+- **If a push fails with an auth error or "Repository not found", stop and tell the owner what to run.**
+  Never try to log in, create tokens or change credentials for them. Disable prompts when testing access:
+  `GIT_TERMINAL_PROMPT=0 git ls-remote origin`.
+- `gh` (GitHub CLI) is not installed.
 
 ## Phase status
-- (a) Spotify data + menu bar: **done**, tested by the owner and committed (2026-12-01).
-- (b) Notch pill with hover controls: next.
+- (a) Spotify data + menu bar: **done**, tested, committed and pushed to origin/main (2026-12-01), on top of
+  GitHub's initial README commit.
+- (b) Notch pill with hover controls, plus the menu panel restyled to the black card: **done**, passed the owner's
+  visual test (reference/07, 08), committed and pushed (2026-12-01).
+- (c) Full-screen art mode + Liquid Glass clock: next. Target look is reference/02.

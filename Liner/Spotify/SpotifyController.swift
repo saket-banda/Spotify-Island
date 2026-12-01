@@ -23,6 +23,9 @@ final class SpotifyController {
         return nil
     }
 
+    /// Cover for the current track. Observable on its own.
+    @ObservationIgnored let artwork = ArtworkLoader()
+
     @ObservationIgnored private let bridge = AppleScriptBridge()
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -118,6 +121,7 @@ final class SpotifyController {
         if raw == "stopped" {
             status = .connected(PlaybackSnapshot(state: .stopped, track: nil, position: 0,
                                                  sampledAt: .now, shuffling: false, repeating: false, volume: 0))
+            artwork.load(nil)
             return
         }
         let f = raw.components(separatedBy: Self.separator)
@@ -141,6 +145,7 @@ final class SpotifyController {
             volume: Int(f[10]) ?? 0
         )
         status = .connected(snap)
+        artwork.load(track.artworkURL)
     }
 
     private func handle(_ e: ScriptError) {
