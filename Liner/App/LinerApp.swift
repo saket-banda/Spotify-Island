@@ -36,6 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.artMode.show()
         }
         idleWatcher = IdleWatcher(spotify: spotify, artMode: artMode, settings: settings)
+        LockScreenSafeguards.applyAtLaunch(settings)   // may switch the experiment off (macOS update / crash)
         lockScreenArt = LockScreenArtController(spotify: spotify, settings: settings)   // inert unless enabled
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        lockScreenArt?.appWillTerminate()
     }
 }

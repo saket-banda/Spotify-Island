@@ -132,6 +132,16 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   Lock-screen lyrics: `LockArtView` reuses `LyricsView` (display-only) in a two-column layout
   (cover + title | lyrics) when synced lyrics exist and `showLyrics` is on. Font is 0.03 of screen height.
   It fits the 75%-height panel with ~150pt to spare on the built-in display.
+- **Lock-screen safeguards against macOS changes** (`LockScreenSafeguards`, in the same file; added 2026-12-01). Each one
+  switches `lockScreenArt` off and sets `lockScreenDisabledReason`, which settings shows in orange:
+  1. Major macOS update: `lockScreenVerifiedOSMajor` (set whenever the user turns the feature on) ≠ the current major.
+  2. Died while showing: the `lockScreenArtShowing` defaults marker is set before any private call in `didLock` and
+     cleared in `tearDown` and in `applicationWillTerminate` (normal quit, logout or shutdown). If it's still set at launch,
+     the feature turns off. A power loss while locked also trips it; harmless, the user just turns it back on.
+  3. SkyLight symbols missing.
+  Tested by faking defaults (`defaults write app.liner.Liner …`): no version → records 26 and stays on; version 25 →
+  off with an update reason; leftover marker → off with a crash reason; feature off + marker → marker cleared, no reason.
+  Not covered: a behavior change that doesn't crash (e.g. the login UI moving), so the owner re-checks once after major updates.
 - Debug hooks: `app.liner.debug.idle` opens idle mode.
 
 ## Release / install

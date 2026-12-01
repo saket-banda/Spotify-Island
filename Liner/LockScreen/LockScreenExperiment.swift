@@ -192,6 +192,49 @@ private enum LoginWindowScan {
     }
 }
 
+// MARK: - Safeguards against macOS changes
+
+/// The lock-screen feature depends on private macOS behavior that can change in any update.
+/// These checks switch it off (with a reason shown in settings) whenever it may no longer be safe:
+///  • After a major macOS update (e.g. 26 → 27), until the owner turns it back on, which records
+///    the new version as checked.
+///  • If Liner died while the lock art was showing (a crash in the private calls, for example), so a
+///    broken change can't crash Liner at every lock. Detected with a marker in UserDefaults that's
+///    set while the art is up and cleared whenever it comes down, including on a normal quit,
+///    logout or shutdown.
+///  • If the private SkyLight functions are missing (see `LockScreenArtController.didLock`).
+enum LockScreenSafeguards {
+    static let showingMarkerKey = "lockScreenArtShowing"
+    private static let log = Logger(subsystem: "app.liner.Liner", category: "lockscreen")
+
+    /// Call once at launch, before creating the controller.
+    @MainActor
+    static func applyAtLaunch(_ settings: AppSettings) {
+        let defaults = UserDefaults.standard
+        let diedWhileShowing = defaults.bool(forKey: showingMarkerKey)
+        defaults.removeObject(forKey: showingMarkerKey)
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+
+        guard settings.lockScreenArt else { return }
+
+        if diedWhileShowing {
+            disable(settings, reason: "Turned off because Liner quit unexpectedly while it was showing on the lock screen. Turn it on to try again.")
+        } else if let verified = settings.lockScreenVerifiedOSMajor, verified != major {
+            disable(settings, reason: "Turned off after the update to macOS \(major). Turn it on and lock once to check it still looks right.")
+        } else if settings.lockScreenVerifiedOSMajor == nil {
+            // Turned on before this safeguard existed, and confirmed working on this version.
+            settings.lockScreenVerifiedOSMajor = major
+        }
+    }
+
+    @MainActor
+    static func disable(_ settings: AppSettings, reason: String) {
+        settings.lockScreenArt = false
+        settings.lockScreenDisabledReason = reason
+        log.notice("lock screen art switched off: \(reason, privacy: .public)")
+    }
+}
+
 // MARK: - Controller
 
 @MainActor
@@ -225,8 +268,12 @@ final class LockScreenArtController {
         guard settings.lockScreenArt, entries.isEmpty,
               let snap = spotify.snapshot, snap.track != nil, snap.state != .stopped
         else { return }
+        // Mark "showing" BEFORE touching private API, so a crash anywhere from here on is noticed
+        // at the next launch (LockScreenSafeguards). Cleared in tearDown.
+        UserDefaults.standard.set(true, forKey: LockScreenSafeguards.showingMarkerKey)
         guard let skyLight = SkyLight.shared else {
-            Self.log.error("lock screen art unavailable: SkyLight could not be loaded on this macOS")
+            UserDefaults.standard.removeObject(forKey: LockScreenSafeguards.showingMarkerKey)
+            LockScreenSafeguards.disable(settings, reason: "Turned off: this version of macOS doesn't have the private functions it needs.")
             return
         }
 
@@ -287,10 +334,16 @@ final class LockScreenArtController {
     private func tearDown(reason: String) {
         watchdog?.cancel()
         watchdog = nil
+        UserDefaults.standard.removeObject(forKey: LockScreenSafeguards.showingMarkerKey)
         guard !entries.isEmpty else { return }
         entries.forEach { $0.panel.orderOut(nil) }
         entries = []
         Self.log.notice("lock screen art removed (\(reason, privacy: .public))")
+    }
+
+    /// Normal quit, logout or shutdown (even from the lock screen): not a crash, so clear the marker.
+    func appWillTerminate() {
+        tearDown(reason: "app terminating")
     }
 }
 

@@ -173,8 +173,16 @@ private struct SettingsPanel: View {
                 Toggle("Show on Lock Screen (Experimental)", isOn: $settings.lockScreenArt)
                     .toggleStyle(.switch)
                     .font(.system(size: 13, weight: .medium))
-                Text("Display-only; may stop working after a macOS update.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                if let reason = settings.lockScreenDisabledReason {
+                    Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Display-only. Turns itself off after major macOS updates until you check it again.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Divider().overlay(.white.opacity(0.15))

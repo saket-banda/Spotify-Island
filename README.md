@@ -29,18 +29,66 @@ account and works with free accounts.
 
 - macOS 26 or later, on Apple Silicon
 - The Spotify desktop app
-- Xcode 26 or later, to build
+- Xcode 26 or later, from the Mac App Store, to build. There is no prebuilt download:
+  Liner isn't signed with a developer certificate, so everyone builds their own copy.
+- An administrator account, to copy the app into `/Applications`
 
-## Build and install
+## Install from source
+
+1. **Install Xcode** from the Mac App Store and open it once. Then accept its license and
+   finish its first-time setup (both ask for your password):
+
+   ```bash
+   sudo xcodebuild -license accept
+   ```
+
+   ```bash
+   sudo xcodebuild -runFirstLaunch
+   ```
+
+   If `xcodebuild` reports that it can't find Xcode, point the command-line tools at it:
+
+   ```bash
+   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+   ```
+
+2. **Get the code:**
+
+   ```bash
+   git clone https://github.com/saket-banda/Spotify-Island.git
+   ```
+
+   ```bash
+   cd Spotify-Island
+   ```
+
+3. **Build and install:**
+
+   ```bash
+   scripts/install.sh
+   ```
+
+   This builds a Release version, copies it to `/Applications/Liner.app` and launches it.
+   It only replaces an existing `/Applications/Liner.app` if that app is Liner.
+
+4. **Allow Spotify control.** Start Spotify. When macOS asks whether Liner may control
+   Spotify, click **Allow**. A ♪ appears in the menu bar.
+
+To update later, run `git pull`, then `scripts/install.sh` again.
+
+To uninstall, quit Liner (gear › Quit Liner), then:
 
 ```bash
-scripts/install.sh
+rm -rf /Applications/Liner.app ~/Library/Caches/app.liner.Liner
 ```
 
-The script builds a Release version, copies it to `/Applications/Liner.app` and launches it.
-It only replaces an existing `/Applications/Liner.app` if that app is Liner.
+```bash
+defaults delete app.liner.Liner
+```
 
-For development builds:
+The second command removes Liner's settings.
+
+## Development builds
 
 ```bash
 scripts/build.sh Debug     # → build/Build/Products/Debug/Liner.app
@@ -97,6 +145,16 @@ It's built so that it can't get in the way of unlocking:
   is always visible.
 - It's removed as soon as the Mac unlocks. A watchdog also checks every second, in case the
   unlock notification is missed.
+
+Because it depends on macOS internals, it turns itself off when it may no longer be safe to
+use, and settings explains why:
+
+- **After a major macOS update** (for example 26 → 27). Turn it back on and lock once to check
+  it still looks right.
+- **If Liner quit unexpectedly while it was showing**, so a broken macOS change can't crash
+  Liner at every lock.
+- **If the private functions it needs no longer exist.** Then the rest of Liner keeps working
+  without it.
 
 ## Privacy
 
