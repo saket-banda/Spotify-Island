@@ -250,5 +250,5 @@ Decided with the owner (2026-11-28):
 - Extra: Room Lights section in settings: **done**, passed the owner's check, committed and pushed (2026-12-03).
 - Extra: full-screen apps fix (pill layer 27): **done**, owner confirmed, committed and pushed (2026-12-04).
 - Battery status row under the clock (the missed v1 item): **done**; the owner said it looks right, and it's committed and pushed (2026-12-04).
-- All planned phases (a)–(e) are complete. Possible extras: a lyrics timing
-  offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).
+- All planned phases (a)–(e) are complete. Later: the optional Spotify Web API phase (queue/liked/search, and as a
+  data source for the light sync; ask the owner first). A lyrics timing offset setting was dropped (owner, 2026-12-04).
