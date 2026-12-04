@@ -50,12 +50,25 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   on both the icon and the panel). Never put features in `.contextMenu` there. All settings live in `SettingsPanel`
   inside `MenuBarView`, opened by the gear in the panel's top-right corner. It contains: Open Art Mode, Art Mode When
   Idle (segmented Off/1/2/5 min), Show on Lock Screen (Experimental), Open Liner at Login, Show Notch Pill,
-  Show Lyrics in Art Mode, and Quit Liner.
+  Show Lyrics in Art Mode, Room Lights (see below), and Quit Liner.
 - **Open Liner at Login** (`App/LoginItem.swift`, `SMAppService.mainApp`): the owner asked for Liner to be open
   whenever Spotify is. macOS can't launch an app when another app launches, so Liner starts at login and waits
   (SpotifyController already reacts to Spotify launching or quitting). The registration is the source of truth;
   it isn't stored in defaults. It handles `.requiresApproval` (with a button to System Settings' Login Items) and
   shows errors inline. It's an inline view swap, not a pop-up menu.
+
+## Room Lights (Liner/RoomLights/)
+- An optional bridge to the owner's **separate** light-sync service (its own private project; not part of Liner).
+  Liner never controls the light itself. It only shares two JSON files in `~/Library/Application Support/RoomLights/`:
+  `toggles.json` (feature switches; Liner merges and atomically writes one key per change, the service re-reads it
+  within ~1 s) and `status.json` (the service's heartbeat every 1–5 s: effective features, last color, link, errors).
+- `RoomLights` polls status once a second only while the settings view is visible. Heartbeat older than 15 s =
+  "Sync service isn't running", and the switches are disabled. A just-flipped switch shows its new value for 4 s
+  so it doesn't flick back before the heartbeat catches up.
+- `RoomLightsSection` sits in the gear settings view between "Show Lyrics in Art Mode" and "Quit Liner": Sync Lights
+  to Album, Brightness Follows Song, Moving Patterns (disabled, "Coming soon"), Speed Follows Song (needs patterns),
+  and a status line. Passed the owner's check and committed (2026-12-03).
+- Keep this generic in the public repo: no device names, IPs, accounts or paths of the private project.
 
 ## Notch pill (Liner/NotchPill/): rules learned the hard way
 - `NotchPanel` is a borderless, non-activating `NSPanel` at `.statusBar` level. It never becomes key or main and appears on all Spaces.
@@ -221,5 +234,6 @@ Decided with the owner (2026-11-28):
 - Extra: lock screen lyrics + full-screen coverage with avatar/field openings: **done**; the owner said it "looks
   good enough", and it's committed and pushed (2026-12-01).
 - Extra: Open Liner at Login: **done**; the owner said it works, and it's committed and pushed (2026-12-01).
+- Extra: Room Lights section in settings: **done**, passed the owner's check, committed and pushed (2026-12-03).
 - All planned phases (a)–(e) are complete. Possible extras: a lyrics timing
   offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).

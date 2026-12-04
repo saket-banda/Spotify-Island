@@ -238,6 +238,10 @@ private struct SettingsPanel: View {
 
             Divider().overlay(.white.opacity(0.15))
 
+            RoomLightsSection(lights: RoomLights.shared)
+
+            Divider().overlay(.white.opacity(0.15))
+
             Button { NSApp.terminate(nil) } label: {
                 Text("Quit Liner").font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.7))
