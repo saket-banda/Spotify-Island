@@ -195,7 +195,12 @@ Decided with the owner (2026-11-28):
   can't easily reach Spotify or the network.
 
 ## v1 scope defaults (from the first plan; the owner may override)
-- Status row: show the Mac's battery only. No weather or headphone battery in v1.
+- Status row: show the Mac's battery only. No weather or headphone battery in v1. **Built 2026-12-04**
+  (it had been missed): `Liner/Battery/`. `BatteryMonitor.shared` reads the internal battery via IOKit power sources,
+  updated by `IOPSNotificationCreateRunLoopSource` plus a 60s backup refresh. It's created lazily, the first time a view
+  reads it. `StatusRow` sits inside `ClockHeader` under the glass clock, so it appears in art mode, idle mode and on the
+  lock screen. Icon: bolt.fill while charging, powerplug.fill when connected but not charging, battery level otherwise;
+  orange at ≤20% on battery. Hidden on Macs without a battery. Reading checked against `pmset -g batt`. Category `battery`.
 - Output-device button: opens the system sound output settings, because AppleScript can't change Spotify's output.
 
 ## How to work
@@ -243,5 +248,7 @@ Decided with the owner (2026-11-28):
   good enough", and it's committed and pushed (2026-12-01).
 - Extra: Open Liner at Login: **done**; the owner said it works, and it's committed and pushed (2026-12-01).
 - Extra: Room Lights section in settings: **done**, passed the owner's check, committed and pushed (2026-12-03).
+- Extra: full-screen apps fix (pill layer 27): **done**, owner confirmed, committed and pushed (2026-12-04).
+- Battery status row under the clock (the missed v1 item): **done**; the owner said it looks right, and it's committed and pushed (2026-12-04).
 - All planned phases (a)–(e) are complete. Possible extras: a lyrics timing
   offset setting, the optional Spotify Web API phase (queue/liked/search; ask the owner first).

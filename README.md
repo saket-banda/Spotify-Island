@@ -14,6 +14,7 @@ light up word by word.
   - the album art enlarged and blurred, tinted with colors taken from the art
   - the sharp cover in the middle
   - the date and a big clock whose digits are real Liquid Glass
+  - your Mac's battery level under the clock (⚡ while charging)
   - a glass mini player
 - **Synced lyrics** from [LRCLIB](https://lrclib.net). They use real per-word timing when
   LRCLIB has it and estimated timing otherwise, and they're cached on disk.

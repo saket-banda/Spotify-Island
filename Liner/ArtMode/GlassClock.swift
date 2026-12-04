@@ -2,7 +2,8 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// Date line plus a big clock whose digits are real Liquid Glass (reference/02, 03).
+/// Date line, a big clock whose digits are real Liquid Glass, and the status row under it
+/// (reference/02, 03). Shared by art mode, idle mode and the lock screen.
 struct ClockHeader: View {
     let palette: ArtPalette
     /// Screen height; everything scales from it.
@@ -16,6 +17,8 @@ struct ClockHeader: View {
                     .foregroundStyle(palette.text)
                     .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
                 GlassClockText(text: Self.timeString(ctx.date), fontSize: height * 0.15, tint: palette.accent)
+                StatusRow(palette: palette, fontSize: height * 0.019)
+                    .padding(.top, height * 0.008)
             }
         }
     }
