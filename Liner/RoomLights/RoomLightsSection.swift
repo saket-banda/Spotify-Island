@@ -13,11 +13,27 @@ struct RoomLightsSection: View {
 
             toggle("Sync Lights to Album", .syncLights, enabled: running)
             toggle("Brightness Follows Song", .brightness, enabled: running && syncOn)
+            toggle("Moving Patterns", .patterns, enabled: running && syncOn)
+            if lights.isOn(.patterns), let options = lights.status?.patternEffects, !options.isEmpty {
+                HStack {
+                    Text("Effect").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+                    Spacer()
+                    Picker("Effect", selection: Binding(get: { lights.effect ?? options[0] },
+                                                         set: { lights.setEffect($0) })) {
+                        ForEach(options, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.leading, 12)
+                .disabled(!(running && syncOn))
+                .opacity(running && syncOn ? 1 : 0.45)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                toggle("Moving Patterns", .patterns, enabled: false)
+                toggle("Speed Follows Song", .speed, enabled: false)
                 Text("Coming soon").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
             }
-            toggle("Speed Follows Song", .speed, enabled: running && syncOn && lights.isOn(.patterns))
 
             statusLine
         }
@@ -43,6 +59,15 @@ struct RoomLightsSection: View {
                 warning("Can't reach the light right now; retrying.")
             } else if lights.isOn(.brightness), let audio = s.audioError {
                 warning("Audio: \(audio)")
+            } else if let pattern = s.pattern, !pattern.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(Array(pattern.prefix(5).enumerated()), id: \.offset) { _, hex in
+                        Circle().fill(Color(hex: hex) ?? .gray).frame(width: 9, height: 9)
+                    }
+                    Text("Connected · \(s.patternEffect ?? "moving pattern")\(sentAgo(s.lastSent))")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        .padding(.leading, 2)
+                }
             } else if let hex = s.color, let color = Color(hex: hex) {
                 HStack(spacing: 6) {
                     Circle().fill(color).frame(width: 9, height: 9)

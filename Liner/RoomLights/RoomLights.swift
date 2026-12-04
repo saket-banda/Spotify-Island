@@ -27,9 +27,15 @@ final class RoomLights {
         var lastSent: Double?
         var lightError: String?
         var audioError: String?
+        /// The colors of the moving pattern the light is running, if any ("#rrggbb").
+        var pattern: [String]?
+        /// The chosen pattern effect, and every option the service offers (the service owns the list).
+        var patternEffect: String?
+        var patternEffects: [String]?
 
         enum CodingKeys: String, CodingKey {
-            case updated, features, spotify, color
+            case updated, features, spotify, color, pattern
+            case patternEffect = "pattern_effect", patternEffects = "pattern_effects"
             case lastSent = "last_sent", lightError = "light_error", audioError = "audio_error"
         }
     }
@@ -37,6 +43,7 @@ final class RoomLights {
     private(set) var status: Status?
     /// Values just written, shown until the service's heartbeat catches up (avoids a toggle flicking back).
     private var pending: [Feature: (value: Bool, at: Date)] = [:]
+    private var pendingEffect: (name: String, at: Date)?
     private var pollTask: Task<Void, Never>?
 
     private let dir = FileManager.default.homeDirectoryForCurrentUser
@@ -57,14 +64,31 @@ final class RoomLights {
 
     func set(_ f: Feature, _ on: Bool) {
         pending[f] = (on, Date())
+        if !write(key: f.rawValue, value: on) { pending[f] = nil }
+    }
+
+    /// The pattern effect in use (the one just picked, until the service's heartbeat confirms it).
+    var effect: String? {
+        if let p = pendingEffect, Date().timeIntervalSince(p.at) < 4 { return p.name }
+        return status?.patternEffect
+    }
+
+    func setEffect(_ name: String) {
+        pendingEffect = (name, Date())
+        if !write(key: "pattern_effect", value: name) { pendingEffect = nil }
+    }
+
+    /// Merge one key into toggles.json, written atomically so the service never reads half a file.
+    private func write(key: String, value: Any) -> Bool {
         var overrides = (try? JSONSerialization.jsonObject(with: Data(contentsOf: togglesURL))) as? [String: Any] ?? [:]
-        overrides[f.rawValue] = on
+        overrides[key] = value
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: overrides, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: togglesURL, options: .atomic)
+            return true
         } catch {
-            pending[f] = nil
+            return false
         }
     }
 
