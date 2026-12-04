@@ -66,8 +66,8 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   "Sync service isn't running", and the switches are disabled. A just-flipped switch shows its new value for 4 s
   so it doesn't flick back before the heartbeat catches up.
 - `RoomLightsSection` sits in the gear settings view between "Show Lyrics in Art Mode" and "Quit Liner": Sync Lights
-  to Album, Brightness Follows Song, Moving Patterns (+ an Effect menu while it's on), Speed Follows Song (disabled,
-  "Coming soon"), and a status line (dots in the pattern's colors + the effect name while a pattern runs).
+  to Album, Brightness Follows Song, Moving Patterns (+ an Effect menu while it's on), Speed Follows Song (needs
+  Moving Patterns; the status line then says slow/medium/fast), and a status line (dots in the pattern's colors + the effect name while a pattern runs).
   Section passed the owner's check (2026-12-03); patterns + effect menu passed (2026-12-04).
 - The effect menu's options come from the service (`status.json` `pattern_effects`, chosen one in `pattern_effect`);
   Liner writes the pick as the string key `pattern_effect` in `toggles.json`. Liner never hard-codes the list.

@@ -30,10 +30,7 @@ struct RoomLightsSection: View {
                 .disabled(!(running && syncOn))
                 .opacity(running && syncOn ? 1 : 0.45)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                toggle("Speed Follows Song", .speed, enabled: false)
-                Text("Coming soon").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-            }
+            toggle("Speed Follows Song", .speed, enabled: running && syncOn && lights.isOn(.patterns))
 
             statusLine
         }
@@ -64,7 +61,7 @@ struct RoomLightsSection: View {
                     ForEach(Array(pattern.prefix(5).enumerated()), id: \.offset) { _, hex in
                         Circle().fill(Color(hex: hex) ?? .gray).frame(width: 9, height: 9)
                     }
-                    Text("Connected · \(s.patternEffect ?? "moving pattern")\(sentAgo(s.lastSent))")
+                    Text("Connected · \(s.patternEffect ?? "moving pattern")\(s.speed.map { ", \($0)" } ?? "")\(sentAgo(s.lastSent))")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                         .padding(.leading, 2)
                 }

@@ -32,10 +32,12 @@ final class RoomLights {
         /// The chosen pattern effect, and every option the service offers (the service owns the list).
         var patternEffect: String?
         var patternEffects: [String]?
+        /// "slow" / "medium" / "fast" while Speed Follows Song drives a pattern.
+        var speed: String?
 
         enum CodingKeys: String, CodingKey {
             case updated, features, spotify, color, pattern
-            case patternEffect = "pattern_effect", patternEffects = "pattern_effects"
+            case patternEffect = "pattern_effect", patternEffects = "pattern_effects", speed
             case lastSent = "last_sent", lightError = "light_error", audioError = "audio_error"
         }
     }
