@@ -74,7 +74,12 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - Keep this generic in the public repo: no device names, IPs, accounts or paths of the private project.
 
 ## Notch pill (Liner/NotchPill/): rules learned the hard way
-- `NotchPanel` is a borderless, non-activating `NSPanel` at `.statusBar` level. It never becomes key or main and appears on all Spaces.
+- `NotchPanel` is a borderless, non-activating `NSPanel` at level **`mainMenu + 3` (27)**. It never becomes key or main and appears on all Spaces.
+  It was `.statusBar` (25), but **full-screen Chrome keeps a window across the top of the screen at layer 26** (1710×34, growing
+  to 156 when its toolbar shows), which covered the pill. Fixed 2026-12-04, and the owner confirmed it shows every time.
+  `rejoinActiveSpace()` (on `activeSpaceDidChangeNotification`) re-shows the pill if it's ever off the active Space and
+  logs `space changed: …`. In testing it was always already there (`before=true`), so it's only a safety net.
+  Menus from the menu bar (popUpMenu, 101) still draw above it.
 - **Never make the NSHostingView the panel's contentView.** Over the notch, resizes change the safe-area insets and
   start an AppKit layout loop that crashes with NSGenericException. Host it inside `PassiveContainerView`,
   set `sizingOptions = []`, and put `.ignoresSafeArea()` on the root view.

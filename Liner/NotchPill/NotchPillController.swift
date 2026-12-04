@@ -42,10 +42,27 @@ final class NotchPillController {
                 self?.updateVisibility()
             }
         }
+        // Switching Spaces, especially into a full-screen app's Space: re-show the pill so it joins
+        // that Space. canJoinAllSpaces + fullScreenAuxiliary alone left it off full-screen Chrome's
+        // Space (window list showed onscreen=false there).
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rejoinActiveSpace() }
+        }
         observeVisibility()
         #if DEBUG
         installDebugHooks()
         #endif
+    }
+
+    private var spaceObserver: NSObjectProtocol?
+
+    private func rejoinActiveSpace() {
+        guard panel.isVisible else { return }
+        let before = panel.isOnActiveSpace
+        if !before { panel.orderFrontRegardless() }
+        Self.log.notice("space changed: pill on active space before=\(before, privacy: .public) after=\(self.panel.isOnActiveSpace, privacy: .public)")
     }
 
     #if DEBUG

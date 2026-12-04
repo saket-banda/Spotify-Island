@@ -10,7 +10,10 @@ final class NotchPanel: NSPanel {
                    backing: .buffered,
                    defer: true)
         isFloatingPanel = true
-        level = .statusBar                      // just above the menu bar (mainMenu)
+        // mainMenu + 3 (27): above the menu bar AND above the strip full-screen Chrome keeps at the
+        // top of the screen (layer 26, which covered the pill at .statusBar = 25). Menus opened
+        // from the menu bar (popUpMenu, 101) still draw above the pill.
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
