@@ -4,6 +4,10 @@ import SwiftUI
 struct LinerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        LoginItem.handOffToAgentIfNeeded()   // may exit here: launchd then runs Liner instead
+    }
+
     var body: some Scene {
         MenuBarExtra {
             MenuBarView(spotify: appDelegate.spotify, settings: appDelegate.settings)
@@ -25,8 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notchPill: NotchPillController?
     private var idleWatcher: IdleWatcher?
     private var lockScreenArt: LockScreenArtController?
+    private var sigtermSource: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        quitCleanlyOnSIGTERM()
         // Turning lyrics back on loads them for the current track right away.
         settings.onShowLyricsChanged = { [weak self] _ in
             guard let self else { return }
@@ -38,6 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         idleWatcher = IdleWatcher(spotify: spotify, artMode: artMode, settings: settings)
         LockScreenSafeguards.applyAtLaunch(settings)   // may switch the experiment off (macOS update / crash)
         lockScreenArt = LockScreenArtController(spotify: spotify, settings: settings)   // inert unless enabled
+    }
+
+    /// `kill`/`pkill` (scripts/install.sh) and launchd ask with SIGTERM. Treat it as a normal quit, so it
+    /// exits with status 0 and launchd doesn't mistake it for a crash.
+    private func quitCleanlyOnSIGTERM() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        sigtermSource = source
     }
 
     func applicationWillTerminate(_ notification: Notification) {

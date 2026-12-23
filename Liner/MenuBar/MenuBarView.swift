@@ -131,7 +131,7 @@ private struct SettingsPanel: View {
 
     // Mirrors the system's login-item registration (refreshed whenever settings opens).
     @State private var openAtLogin = LoginItem.isRequested
-    @State private var loginNeedsApproval = LoginItem.status == .requiresApproval
+    @State private var loginNeedsApproval = LoginItem.needsApproval
     @State private var loginError: String?
 
     private func setOpenAtLogin(_ on: Bool) {
@@ -146,7 +146,7 @@ private struct SettingsPanel: View {
 
     private func refreshLoginItem() {
         openAtLogin = LoginItem.isRequested
-        loginNeedsApproval = LoginItem.status == .requiresApproval
+        loginNeedsApproval = LoginItem.needsApproval
     }
 
     var body: some View {
@@ -224,7 +224,7 @@ private struct SettingsPanel: View {
                             .font(.system(size: 11))
                     }
                 } else {
-                    Text("Liner waits in the menu bar and wakes up whenever Spotify opens.")
+                    Text("Liner waits in the menu bar until Spotify opens, and comes back by itself after a crash. Turning this on restarts Liner.")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }

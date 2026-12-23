@@ -51,11 +51,20 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   inside `MenuBarView`, opened by the gear in the panel's top-right corner. It contains: Open Art Mode, Art Mode When
   Idle (segmented Off/1/2/5 min), Show on Lock Screen (Experimental), Open Liner at Login, Show Notch Pill,
   Show Lyrics in Art Mode, Room Lights (see below), and Quit Liner.
-- **Open Liner at Login** (`App/LoginItem.swift`, `SMAppService.mainApp`): the owner asked for Liner to be open
-  whenever Spotify is. macOS can't launch an app when another app launches, so Liner starts at login and waits
-  (SpotifyController already reacts to Spotify launching or quitting). The registration is the source of truth;
-  it isn't stored in defaults. It handles `.requiresApproval` (with a button to System Settings' Login Items) and
-  shows errors inline. It's an inline view swap, not a pop-up menu.
+- **Open Liner at Login** (`App/LoginItem.swift`): the owner asked for Liner to be open whenever Spotify is. macOS
+  can't launch an app when another app launches, so Liner starts at login and waits (SpotifyController already reacts
+  to Spotify launching or quitting). Since 2026-12-23 it's a launchd agent, not `SMAppService.mainApp`, so it also
+  **relaunches after a crash but stays closed after a normal quit**: `~/Library/LaunchAgents/app.liner.Liner.agent.plist`
+  with `RunAtLoad` and `KeepAlive {SuccessfulExit: false}`. The plist's existence is the source of truth.
+  - launchd only watches a copy it started, so a copy opened from Finder/Spotlight/`open` hands over in `LinerApp.init`
+    (`kickstart`, else `bootstrap`) and exits. Only `/Applications/Liner.app` does this, never a build folder copy.
+  - SIGTERM is handled as a normal quit (exit 0), so `install.sh`'s `pkill` doesn't trigger a relaunch. Force Quit
+    (SIGKILL) looks like a crash to launchd, so Liner comes back. launchd waits up to 10 s between starts.
+  - Turning it on restarts Liner under launchd; turning it off removes the plist and leaves the running copy alone.
+  - Shows `.requiresApproval` (with a button to System Settings' Login Items) and errors inline.
+  - Check: `launchctl print gui/$(id -u)/app.liner.Liner.agent` (state, runs, last exit code / signal).
+  - "Liner isn't running" with no crash report is usually a quit: look for AppKit's `terminate:` in the system log.
+    ⌘Q quits Liner whenever its menu panel is open.
 
 ## Room Lights (Liner/RoomLights/)
 - An optional bridge to the owner's **separate** light-sync service (its own private project; not part of Liner).
@@ -71,6 +80,11 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   Section passed the owner's check (2026-12-03); patterns + effect menu passed (2026-12-04).
 - The effect menu's options come from the service (`status.json` `pattern_effects`, chosen one in `pattern_effect`);
   Liner writes the pick as the string key `pattern_effect` in `toggles.json`. Liner never hard-codes the list.
+- **Stop / Start Sync Service** button under the status line (2026-12-07): the service puts its launchd job in
+  `status.json` `service` {label, plist}; Liner remembers it (defaults), accepts only a plain label whose plist is
+  `~/Library/LaunchAgents/<label>.plist`, and runs `/bin/launchctl disable`+`bootout` / `enable`+`bootstrap`.
+- Liner uses no screen- or audio-capture API anywhere (checked 2026-12-07, incl. the lock screen). Keep it that way:
+  a capture session shows the recording indicator and blanks DRM video in browsers.
 - Keep this generic in the public repo: no device names, IPs, accounts or paths of the private project.
 
 ## Notch pill (Liner/NotchPill/): rules learned the hard way
@@ -250,5 +264,8 @@ Decided with the owner (2026-11-28):
 - Extra: Room Lights section in settings: **done**, passed the owner's check, committed and pushed (2026-12-03).
 - Extra: full-screen apps fix (pill layer 27): **done**, owner confirmed, committed and pushed (2026-12-04).
 - Battery status row under the clock (the missed v1 item): **done**; the owner said it looks right, and it's committed and pushed (2026-12-04).
+- Extra: Stop / Start Sync Service button, and the launchd login item with crash relaunch: committed and pushed
+  2026-12-23 at the owner's request **before the owner's own check**. Crash, quit, reopen and SIGTERM were tested by
+  script; the settings switch and a real logout/login were not.
 - All planned phases (a)–(e) are complete. Later: the optional Spotify Web API phase (queue/liked/search, and as a
   data source for the light sync; ask the owner first). A lyrics timing offset setting was dropped (owner, 2026-12-04).

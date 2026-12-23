@@ -116,6 +116,9 @@ Liner. Liner is signed locally, so macOS asks again after you install a new buil
   - Art Mode When Idle (Off, 1, 2 or 5 minutes)
   - Show on Lock Screen (Experimental)
   - Open Liner at Login. Liner then waits in the menu bar and wakes up whenever Spotify opens.
+    It also comes back by itself after a crash (or a Force Quit), and stays closed when you quit it.
+    This uses a launchd agent, `~/Library/LaunchAgents/app.liner.Liner.agent.plist`; turning
+    the switch off removes it.
     (macOS can't start an app when another app starts, so this is how Liner is always there.)
   - Show Notch Pill
   - Show Lyrics in Art Mode
