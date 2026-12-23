@@ -33,6 +33,7 @@ struct RoomLightsSection: View {
             toggle("Speed Follows Song", .speed, enabled: running && syncOn && lights.isOn(.patterns))
 
             statusLine
+            serviceButton
         }
         .onAppear { lights.startWatching() }
         .onDisappear { lights.stopWatching() }
@@ -74,6 +75,21 @@ struct RoomLightsSection: View {
             } else {
                 note("Connected · waiting for music")
             }
+        }
+    }
+
+    /// Stop the whole sync service (and its audio helper), or start it again.
+    @ViewBuilder private var serviceButton: some View {
+        if lights.service != nil {
+            HStack(spacing: 8) {
+                Button(lights.isRunning ? "Stop Sync Service" : "Start Sync Service") {
+                    lights.setServiceRunning(!lights.isRunning)
+                }
+                .controlSize(.small)
+                .disabled(lights.serviceBusy)
+                if lights.serviceBusy { ProgressView().controlSize(.mini) }
+            }
+            if let error = lights.serviceError { warning(error) }
         }
     }
 

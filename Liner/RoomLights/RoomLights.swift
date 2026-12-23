@@ -34,9 +34,16 @@ final class RoomLights {
         var patternEffects: [String]?
         /// "slow" / "medium" / "fast" while Speed Follows Song drives a pattern.
         var speed: String?
+        /// How the service is launched, so Liner can stop/start it (nil when it isn't a launchd job).
+        var service: Service?
+
+        struct Service: Decodable, Equatable {
+            var label: String
+            var plist: String
+        }
 
         enum CodingKeys: String, CodingKey {
-            case updated, features, spotify, color, pattern
+            case updated, features, spotify, color, pattern, service
             case patternEffect = "pattern_effect", patternEffects = "pattern_effects", speed
             case lastSent = "last_sent", lightError = "light_error", audioError = "audio_error"
         }
@@ -94,6 +101,64 @@ final class RoomLights {
         }
     }
 
+    // MARK: - stopping / starting the service (a launchd job the service names in status.json)
+
+    /// Something went wrong stopping or starting the service, shown under the button.
+    private(set) var serviceError: String?
+    private(set) var serviceBusy = false
+
+    /// The service's launchd job: from its status (stale too, after it was stopped) or the last one seen.
+    var service: Status.Service? {
+        if let s = status?.service, valid(s) { return s }
+        guard let label = UserDefaults.standard.string(forKey: "roomLightsServiceLabel"),
+              let plist = UserDefaults.standard.string(forKey: "roomLightsServicePlist") else { return nil }
+        let s = Status.Service(label: label, plist: plist)
+        return valid(s) ? s : nil
+    }
+
+    /// Only a plain launchd label and a plist in ~/Library/LaunchAgents named after it are ever used.
+    private func valid(_ s: Status.Service) -> Bool {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_"))
+        let agents = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/LaunchAgents/\(s.label).plist").path
+        return !s.label.isEmpty && s.label.unicodeScalars.allSatisfy(allowed.contains) && s.plist == agents
+    }
+
+    /// Stop the service (launchd unloads it, so it stays off) or start it again.
+    func setServiceRunning(_ run: Bool) {
+        guard let s = service, !serviceBusy else { return }
+        serviceBusy = true
+        serviceError = nil
+        let domain = "gui/\(getuid())"
+        // enable/disable is remembered by launchd, so a stopped service also stays off after the next login.
+        let steps = run ? [["enable", "\(domain)/\(s.label)"], ["bootstrap", domain, s.plist]]
+                        : [["disable", "\(domain)/\(s.label)"], ["bootout", "\(domain)/\(s.label)"]]
+        Task.detached {
+            var failed: String?
+            for args in steps where failed == nil {
+                let p = Process()
+                p.executableURL = URL(filePath: "/bin/launchctl")
+                p.arguments = args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    if p.terminationStatus != 0 { failed = "launchctl \(args[0]) exit \(p.terminationStatus)" }
+                } catch {
+                    failed = error.localizedDescription
+                }
+            }
+            try? await Task.sleep(for: .seconds(run ? 3 : 1))   // give the heartbeat time to appear / go stale
+            let result = failed
+            await MainActor.run {
+                self.serviceBusy = false
+                self.serviceError = result.map { "Couldn't \(run ? "start" : "stop") the service (\($0))." }
+                self.reload()
+            }
+        }
+    }
+
     /// Poll the status file about once a second while the settings view is visible.
     func startWatching() {
         reload()
@@ -113,5 +178,9 @@ final class RoomLights {
 
     private func reload() {
         status = (try? Data(contentsOf: statusURL)).flatMap { try? JSONDecoder().decode(Status.self, from: $0) }
+        if let s = status?.service, valid(s) {           // remember it, so Start works even if status.json goes
+            UserDefaults.standard.set(s.label, forKey: "roomLightsServiceLabel")
+            UserDefaults.standard.set(s.plist, forKey: "roomLightsServicePlist")
+        }
     }
 }
