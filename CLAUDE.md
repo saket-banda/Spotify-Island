@@ -91,8 +91,14 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
 - `NotchPanel` is a borderless, non-activating `NSPanel` at level **`mainMenu + 3` (27)**. It never becomes key or main and appears on all Spaces.
   It was `.statusBar` (25), but **full-screen Chrome keeps a window across the top of the screen at layer 26** (1710×34, growing
   to 156 when its toolbar shows), which covered the pill. Fixed 2026-12-04, and the owner confirmed it shows every time.
-  `rejoinActiveSpace()` (on `activeSpaceDidChangeNotification`) re-shows the pill if it's ever off the active Space and
-  logs `space changed: …`. In testing it was always already there (`before=true`), so it's only a safety net.
+  **Second cause, found 2026-12-24: the pill was missing from the full-screen Space, not covered.** When any app leaves
+  full screen, the Dock (`BatchReassociateWindowsToSpace`) takes windows that are *hidden* at that moment off every
+  full-screen Space. macOS never puts that window back: orderFront, orderOut + orderFront and resetting
+  `collectionBehavior` all fail; only a **new window** joins every Space. It happened when Spotify was closed (pill
+  hidden) while an app left full screen. So `showFreshPanel()` makes a new `NotchPanel` on every hidden → shown change.
+  **Never re-show an old panel.** `verify(_:)` runs on Space change, wake, screens wake, unlock, session active and display
+  change (then again 1 s later), fixes the frame and visibility, and rebuilds the panel if it isn't on the active Space.
+  Each check logs one `pill [reason] …` line. `occluded` is unreliable right after a change; read the "1s later" line.
   Menus from the menu bar (popUpMenu, 101) still draw above it.
 - **Never make the NSHostingView the panel's contentView.** Over the notch, resizes change the safe-area insets and
   start an AppKit layout loop that crashes with NSGenericException. Host it inside `PassiveContainerView`,
@@ -102,7 +108,8 @@ Screenshots live in `reference/` (local only and git-ignored, because the repo i
   completion callback**: it never fires in this non-key panel.
 - Expected frames on the built-in display: collapsed 279×33, expanded 400×211, centered at x = screen midX.
 - Debug builds can expand or collapse it from Terminal by posting the distributed notifications
-  `app.liner.debug.expand` / `app.liner.debug.collapse`. This shell can't take screenshots (no Screen Recording
+  `app.liner.debug.expand` / `app.liner.debug.collapse`, and hide or show it with `app.liner.debug.togglepill`
+  (this writes the shared `showNotchPill` default). This shell can't take screenshots (no Screen Recording
   permission), so the owner does visual checks.
 - The menu bar panel and the expanded pill share `Player/PlayerCard.swift`.
 
@@ -267,5 +274,6 @@ Decided with the owner (2026-11-28):
 - Extra: Stop / Start Sync Service button, and the launchd login item with crash relaunch: committed and pushed
   2026-12-23 at the owner's request **before the owner's own check**. Crash, quit, reopen and SIGTERM were tested by
   script; the settings switch and a real logout/login were not.
+- Fix: pill missing in full screen (fresh panel on every show): **done**, owner confirmed, committed and pushed (2026-12-24).
 - All planned phases (a)–(e) are complete. Later: the optional Spotify Web API phase (queue/liked/search, and as a
   data source for the light sync; ask the owner first). A lyrics timing offset setting was dropped (owner, 2026-12-04).

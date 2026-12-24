@@ -20,6 +20,7 @@ final class NotchPanel: NSPanel {
         hasShadow = false
         isMovable = false
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false     // the controller replaces panels; ARC owns them
         animationBehavior = .none
     }
 

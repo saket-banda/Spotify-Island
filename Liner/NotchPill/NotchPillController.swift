@@ -14,55 +14,107 @@ final class NotchPillController {
     private let spotify: SpotifyController
     private let settings: AppSettings
     private let model = NotchPillModel()
-    private let panel = NotchPanel()
+    private var panel = NotchPanel()     // replaced on every show, see showFreshPanel
+    private let container: PassiveContainerView
     private var hoverTask: Task<Void, Never>?
-    private var screenObserver: NSObjectProtocol?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var settleTask: Task<Void, Never>?
 
     init(spotify: SpotifyController, settings: AppSettings, openArtMode: @escaping @MainActor () -> Void) {
         self.spotify = spotify
         self.settings = settings
 
-        let root = NotchPillView(spotify: spotify, model: model) { [weak self] hovering in
-            self?.hoverChanged(hovering)
-        }
-        .environment(\.openArtMode, ArtModeAction { [weak self] in
-            self?.collapse()          // fold the pill away before art mode covers the screen
-            openArtMode()
-        })
+        // The root view needs `self` for its callbacks, so they go through a box filled in below.
+        let callbacks = Callbacks()
+        let root = NotchPillView(spotify: spotify, model: model) { callbacks.hover?($0) }
+            .environment(\.openArtMode, ArtModeAction { callbacks.artMode?() })
         let host = FirstMouseHostingView(rootView: root)
         host.sizingOptions = []          // we size the window; don't let SwiftUI resize it
-        panel.contentView = PassiveContainerView(hosting: host)   // see PassiveContainerView
+        container = PassiveContainerView(hosting: host)   // see PassiveContainerView
+        callbacks.hover = { [weak self] in self?.hoverChanged($0) }
+        callbacks.artMode = { [weak self] in
+            self?.collapse()             // fold the pill away before art mode covers the screen
+            openArtMode()
+        }
 
         layoutForScreen()
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.layoutForScreen()
-                self?.updateVisibility()
-            }
-        }
-        // Switching Spaces, especially into a full-screen app's Space: re-show the pill so it joins
-        // that Space. canJoinAllSpaces + fullScreenAuxiliary alone left it off full-screen Chrome's
-        // Space (window list showed onscreen=false there).
-        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.rejoinActiveSpace() }
-        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        recheck(on: NSApplication.didChangeScreenParametersNotification, from: .default, reason: "displays changed")
+        recheck(on: NSWorkspace.activeSpaceDidChangeNotification, from: workspace, reason: "space changed")
+        recheck(on: NSWorkspace.didWakeNotification, from: workspace, reason: "woke from sleep")
+        recheck(on: NSWorkspace.screensDidWakeNotification, from: workspace, reason: "screens woke")
+        recheck(on: NSWorkspace.sessionDidBecomeActiveNotification, from: workspace, reason: "session active")
+        recheck(on: .init("com.apple.screenIsUnlocked"), from: DistributedNotificationCenter.default(), reason: "unlocked")
         observeVisibility()
         #if DEBUG
         installDebugHooks()
         #endif
     }
 
-    private var spaceObserver: NSObjectProtocol?
+    @MainActor private final class Callbacks {
+        var hover: ((Bool) -> Void)?
+        var artMode: (() -> Void)?
+    }
 
-    private func rejoinActiveSpace() {
-        guard panel.isVisible else { return }
-        let before = panel.isOnActiveSpace
-        if !before { panel.orderFrontRegardless() }
-        Self.log.notice("space changed: pill on active space before=\(before, privacy: .public) after=\(self.panel.isOnActiveSpace, privacy: .public)")
+    // MARK: - Rechecks
+
+    private func recheck(on name: Notification.Name, from center: NotificationCenter, reason: String) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recheck(reason) }
+        }
+        observers.append((center, token))
+    }
+
+    /// Check now, and once more after the Space or display change has settled.
+    private func recheck(_ reason: String) {
+        verify(reason)
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.verify("\(reason), 1s later")
+        }
+    }
+
+    /// Put the pill where it belongs: right visibility, right screen position, and on the active Space.
+    private func verify(_ reason: String) {
+        guard !SessionState.isScreenLocked else { return }   // the unlock notification rechecks
+        layoutForScreen()
+        updateVisibility(reason)
+        if shouldShow, !panel.isOnActiveSpace {
+            logState("\(reason): missing from the active Space, rebuilding")
+            showFreshPanel()
+        }
+        logState(reason)
+    }
+
+    /// Show the pill in a brand-new window.
+    ///
+    /// When any app leaves full screen, the Dock takes *hidden* windows off every full-screen Space, and
+    /// macOS never puts that window back: not with orderFront, not with orderOut + orderFront, not by
+    /// setting collectionBehavior again. So a pill hidden while Spotify was closed came back on the desktop
+    /// only. A new window joins every Space, so never re-show an old one.
+    private func showFreshPanel() {
+        hoverTask?.cancel()
+        shrinkTask?.cancel()
+        model.isExpanded = false
+        let old = panel
+        old.contentView = nil
+        panel = NotchPanel()
+        panel.contentView = container
+        setFrame(expanded: false)
+        panel.orderFrontRegardless()
+        old.close()
+    }
+
+    /// One line with everything needed to tell "hidden on purpose", "on the wrong Space", "covered"
+    /// and "off the screen" apart.
+    private func logState(_ reason: String) {
+        let f = panel.frame
+        let frame = "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
+        let screen = panel.screen?.localizedName ?? "none"
+        let occluded = !panel.occlusionState.contains(.visible)
+        Self.log.notice("pill [\(reason, privacy: .public)] want=\(self.wantReason, privacy: .public) isVisible=\(self.panel.isVisible, privacy: .public) onActiveSpace=\(self.panel.isOnActiveSpace, privacy: .public) occluded=\(occluded, privacy: .public) window=\(self.panel.windowNumber, privacy: .public) level=\(self.panel.level.rawValue, privacy: .public) frame=\(frame, privacy: .public) screen=\(screen, privacy: .public)")
     }
 
     #if DEBUG
@@ -79,17 +131,27 @@ final class NotchPillController {
         debugObservers.append(dnc.addObserver(forName: .init("app.liner.debug.collapse"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.collapse() }
         })
+        // Hides / shows the pill like Spotify quitting and reopening would (for the full-screen Space test).
+        debugObservers.append(dnc.addObserver(forName: .init("app.liner.debug.togglepill"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settings.showNotchPill.toggle() }
+        })
     }
     #endif
 
     // MARK: - Visibility
 
-    private var shouldShow: Bool {
-        guard settings.showNotchPill, model.geometry != nil,
-              let snap = spotify.snapshot, snap.track != nil, snap.state != .stopped
-        else { return false }
-        return true
+    /// nil = show the pill; otherwise why it's hidden.
+    private var hiddenBecause: String? {
+        if !settings.showNotchPill { return "turned off in settings" }
+        if model.geometry == nil { return "no screen" }
+        guard let snap = spotify.snapshot else { return "Spotify not connected" }
+        if snap.track == nil { return "no track" }
+        if snap.state == .stopped { return "Spotify stopped" }
+        return nil
     }
+
+    private var shouldShow: Bool { hiddenBecause == nil }
+    private var wantReason: String { hiddenBecause.map { "hidden (\($0))" } ?? "shown" }
 
     /// Re-arms itself after every change to whatever `shouldShow` reads.
     private func observeVisibility() {
@@ -98,19 +160,19 @@ final class NotchPillController {
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeVisibility() }
         }
-        updateVisibility()
+        updateVisibility("state changed")
     }
 
-    private func updateVisibility() {
+    private func updateVisibility(_ reason: String) {
         if shouldShow {
             guard !panel.isVisible else { return }
-            model.isExpanded = false
-            setFrame(expanded: false)
-            panel.orderFrontRegardless()
+            showFreshPanel()
+            logState("\(reason) → shown")
         } else if panel.isVisible {
             hoverTask?.cancel()
             model.isExpanded = false
             panel.orderOut(nil)
+            logState("\(reason) → hidden")
         }
     }
 
@@ -126,7 +188,9 @@ final class NotchPillController {
     private func setFrame(expanded: Bool) {
         guard let geo = model.geometry else { return }
         let size = expanded ? geo.expandedSize : geo.collapsedSize
-        panel.setFrame(geo.frame(for: size), display: true)
+        let target = geo.frame(for: size)
+        guard panel.frame != target else { return }
+        panel.setFrame(target, display: true)
         Self.log.notice("setFrame expanded=\(expanded, privacy: .public) size=\(Int(size.width), privacy: .public)x\(Int(size.height), privacy: .public) actual=\(Int(self.panel.frame.width), privacy: .public)x\(Int(self.panel.frame.height), privacy: .public)")
     }
 
